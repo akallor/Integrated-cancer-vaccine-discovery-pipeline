@@ -1,0 +1,3 @@
+# characterised control epitopes used as the sequence arm's positive control
+GILGFVFTL
+SLLMWITQC
