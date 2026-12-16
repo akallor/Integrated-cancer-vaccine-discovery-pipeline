@@ -1,0 +1,182 @@
+// Tier 3 (end-to-end). Dispatch, the two calibration arms and the guards run in stub (no
+// MHCflurry, no fitting). The last test runs the figure arm FOR REAL via -entry PLOTS on
+// an existing distance table (matplotlib only).
+nextflow_pipeline {
+
+    name "Module_5 dispatch, guards, and the real figure arm"
+    script "../Module_5.nf"
+
+    test("iedb arm -> distances, anchor, gates, joint LLR, figures (stub)") {
+        options "-stub"
+        when {
+            params {
+                calibration = 'iedb'
+                peptides    = "${projectDir}/tests/fixtures/stub/peptides_*.tsv"
+                proteome    = "${projectDir}/tests/fixtures/stub/proteome.fasta"
+                atlas       = "${projectDir}/tests/fixtures/stub/atlas.tsv"
+                panel_mhc   = "${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv"
+                panel_prime = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                bg_mhc      = "${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv"
+                bg_prime    = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                iedb        = "${projectDir}/tests/fixtures/calib/tesla.tsv"
+                group_fdr   = "${projectDir}/tests/fixtures/gates/group_fdr_recovery.tsv"
+                allele      = 'HLA-A*11:01'
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            // evidence fanned out per peptide file, then fanned back in
+            assert path("$outputDir/distances/self_distance_peptides_s1.tsv").exists()
+            assert path("$outputDir/distances/self_distance_peptides_s2.tsv").exists()
+            assert path("$outputDir/distances/self_distance.tsv").exists()
+            assert path("$outputDir/distances/atlas_distance.tsv").exists()
+            // one anchor table per axis
+            assert path("$outputDir/anchor/anchor_mismatch_self.tsv").exists()
+            assert path("$outputDir/anchor/anchor_mismatch_atlas.tsv").exists()
+            // gate table -> headline output
+            assert path("$outputDir/gates/panel_gates.tsv").exists()
+            assert path("$outputDir/calibration/joint_llr.tsv").exists()
+            assert path("$outputDir/plots/fig_self_distance_dumbbell.png").exists()
+            // the TESLA arm did not run
+            assert !path("$outputDir/calibration/tesla_llr.tsv").exists()
+        }
+    }
+
+    test("iedb arm with --panel_alleles predicts the panel first (stub)") {
+        options "-stub"
+        when {
+            params {
+                calibration   = 'iedb'
+                peptides      = "${projectDir}/tests/fixtures/stub/peptides_s1.tsv"
+                proteome      = "${projectDir}/tests/fixtures/stub/proteome.fasta"
+                atlas         = "${projectDir}/tests/fixtures/stub/atlas.tsv"
+                panel_alleles = "${projectDir}/tests/fixtures/stub/pep_alleles.tsv"
+                panel_prime   = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                bg_mhc        = "${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv"
+                bg_prime      = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                iedb          = "${projectDir}/tests/fixtures/calib/tesla.tsv"
+                allele        = 'HLA-A*11:01'
+                outdir        = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert path("$outputDir/predictions/panel_mhcflurry.tsv").exists()
+            assert path("$outputDir/predictions/mhcflurry.summary").text
+                       .contains('per-allele genotype')
+            assert path("$outputDir/calibration/joint_llr.tsv").exists()
+        }
+    }
+
+    test("tesla arm -> score table, TESLA calibration, no gate table (stub)") {
+        options "-stub"
+        when {
+            params {
+                calibration = 'tesla'
+                peptides    = "${projectDir}/tests/fixtures/stub/peptides_s1.tsv"
+                proteome    = "${projectDir}/tests/fixtures/stub/proteome.fasta"
+                atlas       = "${projectDir}/tests/fixtures/stub/atlas.tsv"
+                panel_mhc   = "${projectDir}/tests/fixtures/calib/mhcflurry_tesla.csv"
+                tesla       = "${projectDir}/tests/fixtures/calib/tesla.tsv"
+                prime       = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert path("$outputDir/calibration/my_scores.tsv").exists()
+            assert path("$outputDir/calibration/tesla_llr.tsv").exists()
+            assert path("$outputDir/calibration/tesla_metrics.tsv").exists()
+            // the gate table belongs to the IEDB arm (it gates a single calibrated allele)
+            assert !path("$outputDir/gates").exists()
+            assert !path("$outputDir/calibration/joint_llr.tsv").exists()
+        }
+    }
+
+    test("REGRESSION: --calibration tesla with --allele is rejected") {
+        options "-stub"
+        when {
+            params {
+                calibration = 'tesla'
+                peptides    = "${projectDir}/tests/fixtures/stub/peptides_s1.tsv"
+                proteome    = "${projectDir}/tests/fixtures/stub/proteome.fasta"
+                atlas       = "${projectDir}/tests/fixtures/stub/atlas.tsv"
+                panel_mhc   = "${projectDir}/tests/fixtures/calib/mhcflurry_tesla.csv"
+                tesla       = "${projectDir}/tests/fixtures/calib/tesla.tsv"
+                prime       = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                allele      = 'HLA-A*11:01'       // the TESLA arm is multi-allelic
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            assert !workflow.success
+        }
+    }
+
+    test("REGRESSION: --mhc_col missing from the panel table is caught before any task") {
+        options "-stub"
+        when {
+            params {
+                calibration = 'iedb'
+                peptides    = "${projectDir}/tests/fixtures/stub/peptides_s1.tsv"
+                proteome    = "${projectDir}/tests/fixtures/stub/proteome.fasta"
+                atlas       = "${projectDir}/tests/fixtures/stub/atlas.tsv"
+                // this table has affinity_percentile but no presentation_percentile
+                panel_mhc   = "${projectDir}/tests/fixtures/gates/panel_mhcflurry_no_presentation.tsv"
+                panel_prime = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                bg_mhc      = "${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv"
+                bg_prime    = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                iedb        = "${projectDir}/tests/fixtures/calib/tesla.tsv"
+                allele      = 'HLA-A*11:01'
+                mhc_col     = 'presentation_percentile'
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            assert !workflow.success      // background and panel must use the same column
+        }
+    }
+
+    test("REGRESSION: --atlas together with --fetch_atlas is rejected") {
+        options "-stub"
+        when {
+            params {
+                calibration = 'tesla'
+                peptides    = "${projectDir}/tests/fixtures/stub/peptides_s1.tsv"
+                proteome    = "${projectDir}/tests/fixtures/stub/proteome.fasta"
+                atlas       = "${projectDir}/tests/fixtures/stub/atlas.tsv"
+                fetch_atlas = true
+                panel_mhc   = "${projectDir}/tests/fixtures/calib/mhcflurry_tesla.csv"
+                tesla       = "${projectDir}/tests/fixtures/calib/tesla.tsv"
+                prime       = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            assert !workflow.success
+        }
+    }
+
+    test("PLOTS entry draws the figures FOR REAL on an existing distance table") {
+        options "-entry PLOTS"
+        when {
+            params {
+                self_distance     = "${projectDir}/tests/fixtures/distance/self_distance.tsv"
+                prime_table       = "${projectDir}/tests/fixtures/calib/prime.tsv"
+                positives         = "${projectDir}/tests/fixtures/plots/positives.txt"
+                restriction_map   = "${projectDir}/tests/fixtures/plots/restriction_map.tsv"
+                foreignness_table = "${projectDir}/tests/fixtures/plots/ranked.csv"
+                outdir            = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert path("$outputDir/plots/fig_self_distance_dumbbell.png").exists()
+            assert path("$outputDir/plots/fig_prime_heatmap.png").exists()
+            assert path("$outputDir/plots/module5_figs/fig_foreignness.png").exists()
+            assert path("$outputDir/plots/prime_heatmap.summary").text
+                       .contains('ranked on the restricting allele')
+        }
+    }
+}

@@ -1,0 +1,64 @@
+// Tier 1 (unit, REAL). The exhaustive BLOSUM62 proteome scan on a 3-protein fixture:
+// one protein carries an exact window of SLLQHLIGLK, another a single-residue neighbour
+// of KYKDRTNILF. Needs numpy/pandas/biopython + matplotlib; no external predictor.
+nextflow_process {
+
+    name "SELF_DISTANCE (real: proteome scan)"
+    script "../Module_5.nf"
+    process "SELF_DISTANCE"
+
+    test("finds the exact self match and the single-mismatch neighbour") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/stub/peptides_s1.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/stub/proteome.fasta")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = path(process.out.dist.get(0)).readLines()
+            def hdr  = rows[0].split('\t') as List
+            assert hdr.containsAll(['nearest_self_peptide', 'self_distance',
+                                    'pct_identity', 'is_exact_self_match'])
+
+            def byPep = rows[1..-1].collectEntries { r ->
+                def f = r.split('\t'); [(f[0]): [hdr, f].transpose().collectEntries()]
+            }
+            // SLLQHLIGLK is literally in the fixture proteome -> distance 0, flagged
+            assert byPep['SLLQHLIGLK'].nearest_self_peptide == 'SLLQHLIGLK'
+            assert byPep['SLLQHLIGLK'].is_exact_self_match == 'True'
+            assert (byPep['SLLQHLIGLK'].self_distance as double) == 0.0
+            // KYKDRTNILF differs from KYKDRTNVLF at P8 only -> 90% identity, not flagged
+            assert byPep['KYKDRTNILF'].nearest_self_peptide == 'KYKDRTNVLF'
+            assert byPep['KYKDRTNILF'].is_exact_self_match == 'False'
+            assert (byPep['KYKDRTNILF'].pct_identity as double) == 90.0
+            assert (byPep['KYKDRTNILF'].hamming_distance as int) == 1
+
+            // the exact self match is the one the gate table has to catch
+            assert path(process.out.sm.get(0)).text.contains('1 exact self match')
+        }
+    }
+
+    test("stub: emits the self-distance schema and records the script") {
+        options "-stub"
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/stub/peptides_s1.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/stub/proteome.fasta")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def hdr = path(process.out.dist.get(0)).readLines()[0]
+            assert hdr.contains('self_distance')
+            assert hdr.contains('is_exact_self_match')
+            assert path(process.out.sm.get(0)).text.contains('nearest_self_distance.py')
+        }
+    }
+}

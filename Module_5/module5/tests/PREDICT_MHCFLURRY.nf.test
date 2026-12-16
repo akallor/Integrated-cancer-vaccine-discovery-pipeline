@@ -1,0 +1,50 @@
+// Tier 2 (contract, stub) + a REAL --dry_run that exercises the actual script's input prep
+// (length filter, dedup, per-allele grouping) up to -- but not including -- loading the
+// MHCflurry models. Needs pandas only.
+nextflow_process {
+
+    name "PREDICT_MHCFLURRY"
+    script "../Module_5.nf"
+    process "PREDICT_MHCFLURRY"
+
+    test("stub: emits the presentation schema with a real allele column") {
+        options "-stub"
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/stub/pep_alleles.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def hdr = path(process.out.mhc.get(0)).readLines()[0]
+            assert hdr.contains('presentation_percentile')
+            // 'allele', not 'best_allele': these are single-allele genotype predictions
+            assert hdr.split('\t').contains('allele')
+            assert !hdr.contains('best_allele')
+            assert path(process.out.sm.get(0)).text.contains('new_mhcflurry_run.py')
+            assert path(process.out.sm.get(0)).text.contains('per-allele genotype')
+        }
+    }
+
+    test("dry-run (REAL): groups by allele without loading the models") {
+        when {
+            params { outdir = "$outputDir"; dry_run = true }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/stub/pep_alleles.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def plan = path(process.out.mhc.get(0)).text
+            assert plan.contains('Per-allele plan')
+            assert plan.contains('HLA-A*11:01')
+            assert plan.contains('DRY_RUN')
+            assert path(process.out.sm.get(0)).text.contains('DRY_RUN')
+        }
+    }
+}

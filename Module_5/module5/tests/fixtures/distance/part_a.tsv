@@ -1,0 +1,2 @@
+peptide	length	nearest_self_peptide	nearest_self_protein	blosum62_raw	blosum62_norm	self_distance	pct_identity	hamming_distance	is_exact_self_match
+GILGFVFTLK	10	GQLAWVFSLK	sp|P00003|OTHER_HUMAN	31	0.5800	0.4200	60.0	4	False

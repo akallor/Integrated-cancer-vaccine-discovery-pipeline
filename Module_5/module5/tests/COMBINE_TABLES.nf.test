@@ -1,0 +1,32 @@
+// Tier 1 (unit, REAL). Generic header-aware concatenation: the distance scans fan out per
+// peptide file, so their shards must come back as one table with a single header row.
+nextflow_process {
+
+    name "COMBINE_TABLES (real)"
+    script "../Module_5.nf"
+    process "COMBINE_TABLES"
+
+    test("concatenates shards under one header and keeps the table name") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = ['self_distance',
+                            [ file("${projectDir}/tests/fixtures/distance/part_a.tsv"),
+                              file("${projectDir}/tests/fixtures/distance/part_b.tsv") ]]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def (name, tbl) = process.out.combined.get(0)
+            assert name == 'self_distance'
+            assert tbl.toString().endsWith('self_distance.tsv')
+            def lines = path(tbl).readLines()
+            assert lines.size() == 4                                  // 1 header + 3 rows
+            assert lines.count { it.startsWith('peptide\t') } == 1     // exactly one header
+            assert lines[1..-1].collect { it.split('\t')[0] }.toSet() ==
+                   ['GILGFVFTLK', 'KYKDRTNILF', 'SLLQHLIGLK'].toSet()
+        }
+    }
+}

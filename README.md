@@ -70,7 +70,7 @@ negatives, but are inconclusive for non-canonical peptides, which lie outside th
 training distributions. The module therefore reports per-arm evidence and does not
 collapse it into a single call. Treat its output as a flag, not a verdict.
 
-### Module 5 — Immunogenicity (in development)
+### Module 5 — Immunogenicity
 
 Combines, per peptide:
 
@@ -85,6 +85,12 @@ Output is a calibrated log-likelihood ratio: a logistic model fitted on per-alle
 positive and negative sets, with the background base rate removed, so the score states how
 far the evidence shifts the odds rather than giving an absolute probability. Calibration
 sets are small, so the ratios are evidence weights, not probabilities to quote.
+
+Two calibration arms, selected with `--calibration` and mutually exclusive per run: `iedb`
+(single calibrated allele, hard gates on exact-self and Atlas matches, abstains off the
+allele) and `tesla` (TESLA's validated neoepitopes, multi-allelic, cross-validated grouped
+by patient). PRIME and antigen.garnish are not wrapped by the module — their outputs are
+supplied as inputs; see `Module_5/module5/assets/README.txt`.
 
 ## Installation
 
@@ -108,6 +114,13 @@ nextflow run Module_2/module2/Module_2.nf --hla_class both --outdir results/m2
 
 # Module 3 — MHC binding and consensus
 nextflow run Module_3/module3_mhcflurry/Module_3.nf --peptides results/m2/peptides.tsv
+
+# Module 5 — immunogenicity, IEDB-calibrated log-odds
+nextflow run Module_5/module5/Module_5.nf --calibration iedb \
+  --peptides 'results/m3/predictions/pred_*.tsv' --proteome uniprot_human_reviewed.fasta \
+  --atlas hla_ligand_atlas.tsv --panel_mhc panel_mhcflurry.tsv \
+  --panel_prime prime_res.txt --bg_mhc 'mhcflurry_bg_*.tsv' --bg_prime prime_res.txt \
+  --iedb tcell_table_export.tsv --allele 'HLA-A*11:01' --outdir results/m5
 ```
 
 Each module's `assets/` holds its configuration; place inputs there or override on the

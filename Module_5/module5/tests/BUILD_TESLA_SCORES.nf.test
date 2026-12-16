@@ -1,0 +1,50 @@
+// Tier 1 (unit, REAL). The TESLA arm's join. The fixture is built so that the own-allele
+// PRIME column and %Rank_bestAllele disagree for every peptide: the test fails if the
+// merge ever falls back to best-of-N.
+nextflow_process {
+
+    name "BUILD_TESLA_SCORES (real: own-allele PRIME column)"
+    script "../Module_5.nf"
+    process "BUILD_TESLA_SCORES"
+
+    test("picks each peptide's own-allele PRIME rank, not %Rank_bestAllele") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/calib/tesla.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/calib/prime.tsv")
+                input[2] = file("${projectDir}/tests/fixtures/calib/mhcflurry_tesla.csv")
+                input[3] = file("${projectDir}/tests/fixtures/distance/self_distance.tsv")
+                input[4] = file("${projectDir}/tests/fixtures/distance/atlas_distance.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = path(process.out.scores.get(0)).readLines()
+            def hdr  = rows[0].split('\t') as List
+            assert hdr.containsAll(['peptide', 'MHC', 'presentation_percentile',
+                                    'prime_rank', 'prime_rankbinding',
+                                    'self_distance', 'atlas_distance_classI'])
+            def byPep = rows[1..-1].collectEntries { r ->
+                def f = r.split('\t'); [(f[0]): [hdr, f].transpose().collectEntries()]
+            }
+
+            // KYKDRTNILF is restricted by A*11:01: %Rank_A1101 = 0.40, while
+            // %Rank_bestAllele = 0.10 and %Rank_B0702 = 0.10
+            assert byPep['KYKDRTNILF'].MHC == 'A*11:01'
+            assert (byPep['KYKDRTNILF'].prime_rank as double) == 0.40
+            assert (byPep['KYKDRTNILF'].prime_rankbinding as double) == 0.30
+            // GILGFVFTLK is restricted by B*07:02: 0.50 from %Rank_B0702, not 8.00 from A1101
+            assert byPep['GILGFVFTLK'].MHC == 'B*07:02'
+            assert (byPep['GILGFVFTLK'].prime_rank as double) == 0.50
+
+            // MHCflurry joins on (peptide, allele); the distances join on peptide alone
+            assert (byPep['GILGFVFTLK'].presentation_percentile as double) == 0.95
+            assert (byPep['SLLQHLIGLK'].self_distance as double) == 0.0
+
+            assert path(process.out.sm.get(0)).text.contains('3 peptide x allele rows')
+        }
+    }
+}
