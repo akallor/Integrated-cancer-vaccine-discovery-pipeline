@@ -1,7 +1,126 @@
-bin/ — scripts on PATH (Nextflow adds bin/ automatically). All are invoked as
-`python3 $(command -v <script>)` by the pipeline, which is robust to a bad or blank
-shebang and keeps sibling imports resolvable (m4_stitchr_fill.py and
-m4_build_samplesheet.py import SAMPLESHEET_COLUMNS from m4_resolve_mhc.py).
+bin/ -- scripts on PATH (Nextflow adds bin/ automatically). As in Module 3, every
+script is invoked as `python3 "$(command -v <script>)"`, which keeps the sibling import
+of m4_seq_common.py resolvable and is robust to a bad shebang.
+
+This directory holds BOTH arms of Module 4. The sequence arm comes first and is
+documented immediately below; the structure and energetics arm, which models the controls
+the sequence arm selects, is documented from "STRUCTURE AND ENERGETICS ARM" onwards.
+
+PROVIDED HERE (inferred -- nothing was uploaded for this arm; replace with your own
+if you have them):
+  m4_nettcr_predict.py    NetTCR-2.2 wrapper
+  m4_pmtnet_predict.py    pMTnet wrapper
+  m4_consolidate_seq.py   within-clonotype percentile consolidation of the two arms
+  m4_seq_common.py        shared samplesheet / allele / percentile / summary helpers
+                          (imported by all three; same role as mod3_common.py)
+
+The root README specifies this arm as "NetTCR-2.2 and pMTnet, consolidated on a common
+within-clonotype percentile scale". It names the scale but does not define it, so
+m4_consolidate_seq.py's docstring states exactly what was implemented -- read it before
+quoting a percentile.
+
+CLIs
+  m4_nettcr_predict.py  --pairs <samplesheet> --out <tsv> [--summary <f>]
+                        [--repo <NetTCR-2.2 checkout>] [--model-name N] [--model-type pan|peptide|pretrained]
+                        [--mode predict|webserver] [--alpha 10] [--python <interp>]
+                        [--cdr12-table <v_gene,cdr1,cdr2>] [--train-peptides <f>]
+                        [--work-dir D] [--prepared-out <csv>] [--extra "..."] [--dry-run]
+
+  m4_pmtnet_predict.py  --pairs <samplesheet> --out <tsv> [--summary <f>]
+                        [--repo <pMTnet checkout>] [--library <pMTnet library dir>]
+                        [--python <interp>] [--min-pep-len 8] [--max-pep-len 15]
+                        [--check-library-alleles] [--work-dir D] [--prepared-out <csv>]
+                        [--extra "..."] [--dry-run]
+
+  m4_consolidate_seq.py --nettcr <tsv>... --pmtnet <tsv>... --out <tsv> [--summary <f>]
+                        [--group-col tcr_id] [--min-peptides 3] [--high 75] [--low 25]
+                        [--controls <peptides.txt>]
+                        (either arm alone is accepted; the other comes out NA)
+
+Samplesheet (the (clonotype, peptide, allele) key)
+  CSV or TSV. Required: tcr_id, peptide. Used when present: allele, cdr3a, cdr3b,
+  cdr1a, cdr2a, cdr1b, cdr2b, v_alpha, v_beta, label. Column names are matched
+  case-insensitively with aliases (cdr3_beta, CDR3b, B3, hla, ... all resolve), so an
+  existing table should slot in unedited. A worked example is in
+  tests/fixtures/pairs.csv.
+  >>> INFERRED: master.csv / labels.csv were not uploaded, so the schema is read off
+  generate_complete_sequences.py and the 31 inlined calls in run_all_models.sh.
+
+Every script writes a `.summary` next to its output (or at --summary), in the Module 3
+format: "<TOOL> [script=<name>]: N rows | <key=value ...>". A Nextflow process only has
+to publish it; tests can assert on its text. --dry-run (the predictors) builds and
+validates the tool's input, writes it, and calls nothing -- the Module 3 dry-run idiom,
+and the thing to run first on a new samplesheet.
+
+External tools NOT vendored here and NOT pinned (same as the rest of the repo):
+  NetTCR-2.2   github.com/mnielLab/NetTCR-2.2   needs its own TF/keras env + trained models
+  pMTnet       github.com/tianshilu/pMTnet      needs its own env + the downloaded `library`
+Both are passed in by path (--repo/--library) and run with --python, so each can live in
+its own environment without this module depending on either.
+
+Interface assumptions, all marked in the source (`# NETTCR IFACE`, `# PMTNET IFACE`,
+`# GUESS`) and worth checking against your checkouts before the first real run:
+  * NetTCR input columns are peptide,A1,A2,A3,B1,B2,B3 and its output is
+    <outdir>/<model_name>_prediction.csv with a `prediction` column. Other plausible
+    score-column names are accepted; an unrecognised one is an error, never a silent NaN.
+  * pMTnet input columns are CDR3,Antigen,HLA (CDR3 BETA only -- pMTnet takes no alpha
+    chain) and its rank is a percentile against 10,000 random TCRs, LOWER = stronger.
+    Its output filename is undocumented, so the wrapper takes the CSV the run created
+    and falls back to the -output_log.
+  * Both wrappers run the tool with cwd set to its checkout, since both resolve models
+    by relative path.
+  * --max-pep-len 15 for pMTnet is the class-I bound used elsewhere in the pipeline, not
+    a documented pMTnet limit.
+
+Deliberate choices, so they are not "fixed" by accident:
+  * Rows are never dropped. An ineligible row (class-II allele for pMTnet, missing CDR3b,
+    out-of-range length) stays in the output with pmtnet_eligible=0 and a reason; a
+    missing score stays NA and never becomes 0.
+  * pMTnet's rank is inverted into pmtnet_score = 1 - rank so both arms are ranked on
+    "higher = more reactive". Without that the common percentile scale is meaningless.
+  * A clonotype with fewer than --min-peptides scored peptides gets NO percentile. A
+    percentile over one or two peptides reads as a strong call and carries no information.
+  * The consolidation emits per-arm percentiles plus an agreement label and does NOT emit
+    a reactive/not-reactive call, because the root README says this module reports per-arm
+    evidence and does not collapse it ("a flag, not a verdict").
+  * nettcr_peptide_in_training carries the README's stated limitation into the table: the
+    predictors are inconclusive outside their training distribution, which is where the
+    non-canonical candidates sit.
+
+Open questions for Ashwin (these change the output, so they are flagged rather than guessed):
+  1. CDR1/CDR2: NetTCR-2.2's pan model wants all six loops, but the uploaded Module 4
+     code only ever carries CDR3b. Should the module derive CDR1/2 from the V gene (an
+     IMGT table in assets/, which is what --cdr12-table expects, and what stitchr.sh
+     already implies), or will the samplesheet carry them?
+  2. Which NetTCR model: the pan model, a peptide-specific model, or the webserver script
+     with TCRbase scaling (--mode webserver)? The default here is the pan model.
+  3. Is --min-peptides 3 the right floor for a within-clonotype percentile, given
+     run_all_models.sh ran ~31 (clonotype x peptide) combinations in total?
+  4. Should the percentile be computed within tcr_id alone (the default) or within
+     (tcr_id, allele), when one clonotype is tested against peptides on different alleles?
+
+================================================================================
+STRUCTURE AND ENERGETICS ARM
+================================================================================
+
+Order of the arm, as the project's 29/09/2026 deck states it (slide 11, confirmed by the
+summary on slide 18):
+
+  A) TCRmodel2             PDBs of the pMHC-TCR interface from CDR3a/b, TCRa/b and MHC sequences
+  B) TCRen                 interface score and packing  <- the scoring step of this arm
+  C) Interface hydrophobicity   per-contact hydrophobicity over the CDR3a/b x peptide block
+  D) STAG-LLM              TCR reactivity as a logit score from the TCRmodel2 PDBs
+  plus PyMOL for visualisation, and pLDDT per PDB as model confidence.
+
+The arm's input is the selection the SEQUENCE arm makes: "taking 2 positive & 2 negative
+controls identified in the sequence-based approach". SELECT_CONTROLS does that selection
+from m4_consolidate_seq.py's table, so the two arms are chained, not parallel.
+
+A note on what the energetics numbers are, because the README's wording overpromises:
+NEITHER tool produces a ddG. PyRosetta's get_interface_dG() is a dG (bound minus separated
+chains, in Rosetta Energy Units) and TCRen's output is a statistical-potential ranking score,
+not a free energy. A ddG would be the effect of a mutation, which nothing here computes. The
+columns are named for what they are.
 
 UPLOADED (real, unmodified):
   run_tcrmodel2.py            TCRmodel2 driver for the full TCR–pMHC complex. absl flags:
@@ -47,7 +166,38 @@ WRITTEN FOR THE PIPELINE (replacing scripts that could not be processes as uploa
                               the interface fixed at "DE_CA". Same metrics and column names
                               (Interaction_dG_(REU), BSA, Shape_Complementarity_(Sc),
                               PackStat_Score); --pdb --label --interface --out --relaxed-out.
-                              NEEDS PYROSETTA, which is licensed — see the conda profile.
+                              This is INTERFACE QC, not the arm's score, and it is OFF BY
+                              DEFAULT (--run_pyrosetta). Interface dG in REU scales with
+                              interface size, so it tracks BSA and discriminates cognate from
+                              non-cognate pairs weakly; what packing, complementarity and
+                              buried area are good for is asking whether a predicted complex
+                              is a physically sensible interface at all, which belongs beside
+                              pLDDT. Two cautions carried over from the uploaded script:
+                              PackStat is stochastic, and one FastRelax trajectory per
+                              structure is recorded as if it were deterministic. NEEDS
+                              PYROSETTA, which is licensed and so cannot be shipped in a
+                              public image -- see the conda profile.
+  m4_tcren_score.py           THE SCORING STEP of this arm: wraps TCRen, whose residue-level
+                              statistical contact potential is fitted on TCR-pMHC structures
+                              and benchmarked on exactly this question (median cognate rank
+                              19% leave-one-out, ROC AUC ~0.7). Ranks a clonotype's candidate
+                              peptides against one template. The potential matrix is a
+                              required param: the package ships several
+                              (native141226, released_tcren2, original_tcren, karnaukhov2022)
+                              and only the archived original_tcren corresponds to the
+                              published benchmark, so leaving it unpinned makes scores
+                              incomparable between runs. Installs with `pip install tcren`
+                              (CPU, minutes per structure) but is licensed for academic and
+                              non-commercial research only.
+  m4_select_controls.py       the hand-off from the sequence arm: picks each clonotype's top
+                              --n-positive and bottom --n-negative pairs out of
+                              m4_consolidate_seq.py's consolidated table and writes the
+                              structure arm's samplesheet. The deck's arm takes 2 positive and
+                              2 negative controls per clonotype, which are the defaults.
+  m4_evidence_plots.py        the structure arm's diagnostic figures, as the deck shows them:
+                              per-PDB pLDDT across ranked models (slide 15), TCRen interface
+                              score per positive/negative control (slide 16) and the STAG-LLM
+                              logit distribution per control pair as violins (slide 17).
   m4_interface_plots.py       the four figures that run_pyrosetta.py drew at the end of its
                               loop, moved to the collected table. Its plot 4 keyed off two
                               hardcoded dicts naming eight complexes and would have drawn an

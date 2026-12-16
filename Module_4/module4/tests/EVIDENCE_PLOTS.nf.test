@@ -1,0 +1,67 @@
+// Tier 1 (unit, REAL). The structure arm's three diagnostic figures, as the module is
+// specified: per-PDB pLDDT, TCRen score per control, and the STAG-LLM logit violins.
+// Needs matplotlib, pandas, seaborn and numpy; no GPU, no TCRen, no PyRosetta.
+//
+// The second case is the one that matters: a missing arm must mean a missing panel, never a
+// panel drawn from zeros. An all-zero violin reads as "no reactivity" rather than
+// "not measured", which is exactly the misreading this module's README warns against.
+nextflow_process {
+
+    name "EVIDENCE_PLOTS (real: pLDDT, TCRen score, STAG logits)"
+    script "../Module_4.nf"
+    process "EVIDENCE_PLOTS"
+
+    test("draws all three panels and writes the numbers behind them") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/evidence/module4_structure_evidence.tsv")
+                input[1] = [
+                    file("${projectDir}/tests/fixtures/stats/TCR1_positive_1_statistics.json"),
+                    file("${projectDir}/tests/fixtures/stats/TCR1_negative_4_statistics.json"),
+                    file("${projectDir}/tests/fixtures/stats/TCR2_positive_5_statistics.json"),
+                    file("${projectDir}/tests/fixtures/stats/TCR2_negative_6_statistics.json")
+                ]
+                input[2] = file("${projectDir}/tests/fixtures/collect/stag_logits.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def figs = process.out.figures.get(0).collect { it.toString().split('/')[-1] }.toSet()
+            assert figs.contains('fig_plddt_per_model.png')
+            assert figs.contains('fig_tcren_score.png')
+
+            // the table behind the figures, so a slide can be rebuilt without the PNGs
+            def summary = path(process.out.table.get(0)).readLines()
+            assert summary[0].split('\t') as List == ['id', 'metric', 'mean', 'min', 'max', 'n']
+            def plddt = summary.findAll { it.contains('\tplddt\t') }
+            assert plddt.size() == 4                      // one row per complex
+            assert plddt.every { it.split('\t')[5] == '5' }   // over five ranked models each
+
+            assert path(process.out.sm.get(0)).text.contains('m4_evidence_plots.py')
+        }
+    }
+
+    test("REGRESSION: an arm that did not run gets no panel, rather than a panel of zeros") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/evidence/module4_structure_evidence.tsv")
+                input[1] = file("${projectDir}/assets/NO_STATS")
+                input[2] = file("${projectDir}/assets/NO_STAG")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def figs = process.out.figures.get(0).collect { it.toString().split('/')[-1] }
+            assert figs == ['fig_tcren_score.png']        // the only arm with data
+            assert !figs.contains('fig_plddt_per_model.png')
+            assert !figs.contains('fig_stag_violin.png')
+            assert path(process.out.sm.get(0)).text.contains('1 figure(s)')
+        }
+    }
+}

@@ -1,0 +1,38 @@
+// Tier 2 (contract, stub). The TESLA arm's contract: per-pMHC LLRs plus the metrics table
+// that reports PR-AUC beside ROC-AUC, and the summary naming the winning feature set.
+nextflow_process {
+
+    name "CALIBRATE_TESLA (stub contract)"
+    script "../Module_5.nf"
+    process "CALIBRATE_TESLA"
+    options "-stub"
+
+    test("emits per-pMHC LLRs and a metrics table with PR-AUC") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/calib/tesla.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/calib/mhcflurry_tesla.csv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def hdr = path(process.out.llr.get(0)).readLines()[0].split('\t') as List
+            // PATIENT_ID is carried through: the CV is grouped by patient, and the column
+            // has to survive into the output for that to be checkable afterwards
+            assert hdr.containsAll(['PMHC', 'peptide', 'MHC', 'PATIENT_ID', 'y',
+                                    'LLR', 'oof_prob'])
+
+            def met = path(process.out.metrics.get(0)).readLines()
+            assert met[0].split('\t').contains('pr_auc')      // reported beside roc_auc
+            assert met[0].split('\t').contains('roc_auc')
+            // the three feature sets the script compares on the same labels
+            assert met.collect { it.split('\t')[0] }.containsAll(['tesla', 'pipeline', 'combined'])
+
+            assert path(process.out.sm.get(0)).text.contains('tesla_calibration.py')
+            assert path(process.out.sm.get(0)).text.contains('best feature set')
+        }
+    }
+}

@@ -1,0 +1,3 @@
+Model	ranked_model	Control	Logit score
+test_pep_1	ranked_0	positive	5.840140
+test_pep_1	ranked_1	positive	4.820282

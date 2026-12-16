@@ -1,5 +1,5 @@
 id	group	type
-test_pep_1	Pep 1 Group	Pos/Test
-test_pep_1_neg	Pep 1 Group	Neg/Control
-flu_pos	Flu Group	Pos/Test
-flu_neg	Flu Group	Neg/Control
+TCR1_positive_1	TCR1	Pos/Test
+TCR1_negative_4	TCR1	Neg/Control
+TCR2_positive_5	TCR2	Pos/Test
+TCR2_negative_6	TCR2	Neg/Control

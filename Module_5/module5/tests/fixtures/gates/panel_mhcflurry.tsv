@@ -1,0 +1,4 @@
+peptide	allele	affinity	affinity_percentile	processing_score	presentation_score	presentation_percentile
+KYKDRTNILF	HLA-A*11:01	45.2	0.30	0.81	0.93	0.21
+SLLQHLIGLK	HLA-A*11:01	780.0	1.50	0.42	0.55	1.80
+GILGFVFTLK	HLA-B*07:02	22000.0	45.0	0.10	0.05	38.00

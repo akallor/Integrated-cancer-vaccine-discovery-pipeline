@@ -1,6 +1,16 @@
 Inputs (pass on the CLI):
 
-  --pairs       REQUIRED. Samplesheet CSV, one (clonotype, peptide, allele) triple per row.
+  --consolidated  The normal input. m4_consolidate_seq.py's table from the SEQUENCE arm;
+                SELECT_CONTROLS picks each clonotype's top --n_positive and bottom
+                --n_negative pairs, which is how the module is specified: the structural
+                approach models "2 positive & 2 negative controls identified in the
+                sequence-based approach". Characterised positive controls
+                (is_positive_control=1) are always kept, and --keep_peptides forces others
+                in by sequence. Pairs the sequence arm could not place are reported and
+                skipped rather than treated as negative controls.
+
+  --pairs       The alternative to --consolidated, for modelling an explicit set.
+                Samplesheet CSV, one (clonotype, peptide, allele) triple per row.
                 Columns (only id, peptide and allele are required):
                   id         job id; becomes the TCRmodel2 --job_id and names every output
                   tcr_id     clonotype name, for grouping in the evidence table
@@ -34,6 +44,21 @@ Inputs (pass on the CLI):
                 pmhc_templates, seq_utils, tcr_utils). All three drivers import it and it is
                 NOT vendored in this repo; the modelling processes put this on PYTHONPATH.
 
+  --run_tcren / --tcren_potential
+                TCRen is this arm's SCORING step and is on by default, but --tcren_potential
+                has no default: the package ships several potential matrices
+                (native141226, released_tcren2, original_tcren, karnaukhov2022) and only the
+                archived original_tcren corresponds to the published benchmark, so an
+                unpinned matrix makes scores incomparable between runs. The `tcren_published`
+                profile sets it. --tcren_cache should point at a writable, persistent
+                directory, since TCRen fetches reference assets on first use.
+
+  --run_pyrosetta
+                OFF by default. PyRosetta interface QC (relaxed PDB, interface dG, BSA, Sc,
+                PackStat): it asks whether a predicted complex is a physically sensible
+                interface, which belongs beside pLDDT, not whether the TCR recognises the
+                peptide. Needs a PyRosetta licence and hours of CPU per structure.
+
   --groups      optional TSV (id, group, type) pairing each complex with its control, for
                 the positive-vs-control panel of the interface figures. Without it that one
                 panel is skipped rather than drawn from a hardcoded eight-complex mapping,
@@ -49,6 +74,7 @@ Inputs (pass on the CLI):
                 --allele_map (peptide -> allele) or --allele.
 
 NO_MASTER / NO_TCR_DB / NO_ALLELE_MAP / NO_GROUPS / NO_STATS / NO_ENERGETICS / NO_CONTACTS /
-NO_STAG / NO_PAIRS / NO_ORI_DB / NO_TP_DB / NO_TCRMODEL2_SCRIPTS are empty sentinels standing for
+NO_STAG / NO_PAIRS / NO_ORI_DB / NO_TP_DB / NO_TCRMODEL2_SCRIPTS / NO_TCREN /
+NO_TCREN_PEPTIDES are empty sentinels standing for
 "optional input not given" (distinct names avoid staged-filename collisions where two
 processes would otherwise stage the same sentinel). Do not remove.

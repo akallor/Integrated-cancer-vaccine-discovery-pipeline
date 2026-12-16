@@ -1,0 +1,91 @@
+// Tier 1 (unit, REAL). The fan-in of Module 5: the three disqualifying axes joined onto
+// one row per peptide. Counts and renames are pinned to the fixture; the q-value fixture
+// has two PSM rows per peptide so the "minimum q, not mean" rule is actually exercised.
+nextflow_process {
+
+    name "BUILD_GATES (real: gate table)"
+    script "../Module_5.nf"
+    process "BUILD_GATES"
+
+    test("joins q, self and Atlas flags and the restricting allele") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/distance/self_distance.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/distance/atlas_distance.tsv")
+                input[2] = file("${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv")
+                input[3] = file("${projectDir}/tests/fixtures/gates/group_fdr_recovery.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = path(process.out.gates.get(0)).readLines()
+            def hdr  = rows[0].split('\t') as List
+            // the renames joint_llr_calibration.py --gates looks for
+            assert hdr == ['peptide', 'q_value', 'self_distance', 'exact_self',
+                           'exact_atlas', 'anchor_only_atlas', 'restricting_allele']
+
+            def byPep = rows[1..-1].collectEntries { r ->
+                def f = r.split('\t'); [(f[0]): [hdr, f].transpose().collectEntries()]
+            }
+            assert byPep.size() == 3
+
+            // KYKDRTNILF has PSMs at q = 0.04 and q = 0.004: the minimum is the one that
+            // matters (a peptide is identified if ANY PSM clears the threshold)
+            assert (byPep['KYKDRTNILF'].q_value as double) == 0.004
+            assert byPep['KYKDRTNILF'].exact_self == 'False'
+            assert byPep['KYKDRTNILF'].anchor_only_atlas == 'True'
+            assert byPep['KYKDRTNILF'].restricting_allele == 'HLA-A*11:01'
+
+            assert byPep['SLLQHLIGLK'].exact_self == 'True'      // hard exclusion
+            // off-allele: the calibration abstains rather than scoring it
+            assert byPep['GILGFVFTLK'].restricting_allele == 'HLA-B*07:02'
+            assert (byPep['GILGFVFTLK'].q_value as double) == 0.09   // fails q <= 0.01
+
+            assert path(process.out.sm.get(0)).text.contains('3 peptides')
+        }
+    }
+
+    test("without --group_fdr the q gate is absent, not silently passed") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/distance/self_distance.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/distance/atlas_distance.tsv")
+                input[2] = file("${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv")
+                input[3] = file("${projectDir}/assets/NO_GROUP_FDR")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def hdr = path(process.out.gates.get(0)).readLines()[0]
+            // no q_value column at all -> joint_llr_calibration.py skips that gate
+            assert !hdr.contains('q_value')
+            assert hdr.contains('exact_self')
+        }
+    }
+
+    test("stub: emits the gate-table schema") {
+        options "-stub"
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/distance/self_distance.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/distance/atlas_distance.tsv")
+                input[2] = file("${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv")
+                input[3] = file("${projectDir}/assets/NO_GROUP_FDR")
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert path(process.out.gates.get(0)).readLines()[0].contains('anchor_only_atlas')
+            assert path(process.out.sm.get(0)).text.contains('merge_panel_tables.py')
+        }
+    }
+}

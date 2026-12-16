@@ -1,0 +1,65 @@
+// Tier 1 (unit, REAL). Pure pandas, tiny fixture. Pins the anchor/TCR-facing split and
+// the risk tiers, so a change to the anchor convention (P2 + P-omega, class I) fails loudly.
+nextflow_process {
+
+    name "ANCHOR_MISMATCH (real: anchor vs TCR-facing split)"
+    script "../Module_5.nf"
+    process "ANCHOR_MISMATCH"
+
+    test("self axis: tiers follow the TCR-facing mismatch count, not the total") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = ['self', file("${projectDir}/tests/fixtures/distance/self_distance.tsv")]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = path(process.out.anchor.get(0)).readLines()
+            def hdr  = rows[0].split('\t') as List
+            def byPep = rows[1..-1].collectEntries { r ->
+                def f = r.split('\t'); [(f[0]): [hdr, f].transpose().collectEntries()]
+            }
+
+            // KYKDRTNILF vs KYKDRTNVLF: one mismatch at P8, which is TCR-facing -> HIGH
+            assert byPep['KYKDRTNILF'].n_mismatch == '1'
+            assert byPep['KYKDRTNILF'].n_anchor_mismatch == '0'
+            assert byPep['KYKDRTNILF'].n_tcr_facing_mismatch == '1'
+            assert byPep['KYKDRTNILF'].tcr_facing_mismatch_pos == '8'
+            assert byPep['KYKDRTNILF'].crossreactivity_risk == 'HIGH'
+
+            // GILGFVFTLK vs GQLAWVFSLK: 4 mismatches, one of them at the P2 anchor,
+            // so 3 are TCR-facing -> LOW. Total mismatch count alone would not say that.
+            assert byPep['GILGFVFTLK'].n_mismatch == '4'
+            assert byPep['GILGFVFTLK'].n_anchor_mismatch == '1'
+            assert byPep['GILGFVFTLK'].n_tcr_facing_mismatch == '3'
+            assert byPep['GILGFVFTLK'].anchor_mismatch_pos == '2'
+            assert byPep['GILGFVFTLK'].crossreactivity_risk == 'LOW'
+
+            // an exact self match has nothing to mismatch -> maximal risk
+            assert byPep['SLLQHLIGLK'].crossreactivity_risk == 'HIGH'
+
+            assert path(process.out.sm.get(0)).text.contains('2 HIGH cross-reactivity risk')
+        }
+    }
+
+    test("atlas axis: the same process reads the atlas table (nearest column auto-detected)") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = ['atlas', file("${projectDir}/tests/fixtures/distance/atlas_distance.tsv")]
+                """
+            }
+        }
+        then {
+            assert process.success
+            // regression: the query column here is nearest_peptide_classI, not
+            // nearest_self_peptide -- one process must serve both axes
+            assert path(process.out.anchor.get(0)).text.contains('KYKDRTNILL')
+            assert path(process.out.sm.get(0)).text.contains('ANCHOR_MISMATCH atlas')
+        }
+    }
+}
