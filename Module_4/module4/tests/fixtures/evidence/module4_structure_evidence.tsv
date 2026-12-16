@@ -1,0 +1,5 @@
+id	peptide	allele	selected_as	label	plddt	tcren_score_sum	Interaction_dG_(REU)	BSA_(A2)	Shape_Complementarity_(Sc)	PackStat_Score	contacts_total
+TCR1_positive_1	GILGFVFTL	A*02:01	positive	1	93.2	-4.525513	-41.2	2104.7	0.712	0.64	41
+TCR1_negative_4	NLVPMVATV	A*02:01	negative	0	91.8	-0.606261	-33.2	1804.6999999999998	0.6719999999999999	0.61	18
+TCR2_positive_5	SLLMWITQC	A*02:01	positive	1	90.4	-2.382142	-25.200000000000003	1504.6999999999998	0.632	0.5800000000000001	33
+TCR2_negative_6	MTYAAPLFVL	A*33:03	negative	0	88.1	-2.310486	-17.200000000000003	1204.6999999999998	0.592	0.55	21

@@ -1,0 +1,8 @@
+# Nextflow run artefacts
+work/
+.nextflow/
+.nextflow.log*
+.nf-test/
+# Python
+__pycache__/
+*.py[cod]

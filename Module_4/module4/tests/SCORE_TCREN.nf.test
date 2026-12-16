@@ -1,0 +1,49 @@
+// Tier 2 (contract, stub) for this arm's SCORING step.
+//
+// There is no real tier here: TCRen is not installed in CI and, unlike the pure-pandas steps,
+// it cannot be stood in for -- a fabricated interface score is indistinguishable from a real
+// one once it is in the evidence table. What is tested is the contract COLLECT_M4 depends on,
+// and that the pinned potential matrix travels with the score.
+nextflow_process {
+
+    name "SCORE_TCREN"
+    script "../Module_4.nf"
+    process "SCORE_TCREN"
+
+    test("stub: emits the score, the contact table, and records the pinned potential") {
+        options "-stub"
+        when {
+            params { outdir = "$outputDir"; tcren_potential = 'original_tcren' }
+            process {
+                """
+                input[0] = tuple(
+                    [ id: 'TCR1_positive_1', tcr_id: 'TCR1',
+                      cdr3a: 'CAVGPNNAGNMLTF', cdr3b: 'CASSLAPGATNEKLFF',
+                      peptide: 'GILGFVFTL', allele: 'A*02:01', label: 'positive' ],
+                    file("${projectDir}/tests/fixtures/pdb/ranked_0.pdb")
+                )
+                input[1] = file("${projectDir}/assets/NO_TCREN_PEPTIDES")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def lines = path(process.out.metrics.get(0)[1]).readLines()
+            def header = lines[0].split('\t') as List
+            def row = lines[1].split('\t', -1)
+
+            // the column COLLECT_M4 joins on, and the name that says what it is
+            assert header.contains('tcren_score_sum')
+            // not a ddG: nothing in this module computes the effect of a mutation
+            assert !header.any { it.toLowerCase().contains('ddg') }
+
+            // the potential matrix travels with the score, so two runs can be compared
+            assert row[header.indexOf('tcren_potential')] == 'original_tcren'
+
+            assert process.out.contacts.get(0).toString().endsWith('TCR1_positive_1_tcren_contacts.tsv')
+            def sm = path(process.out.sm.get(0)).text
+            assert sm.contains('TCRen')
+            assert sm.contains('original_tcren')
+        }
+    }
+}

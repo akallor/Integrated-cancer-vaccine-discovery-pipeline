@@ -1,0 +1,63 @@
+// Tier 1 (unit, REAL). allele -> MHC sequence against the asset table. Pure stdlib Python,
+// so it runs for real. The second case is the regression that matters: the uploaded
+// generate_complete_sequences.py resolved an unknown allele to A*33:03 by falling off the
+// end of an inline `if peptide in [...]`, which silently changes the complex that gets modelled.
+nextflow_process {
+
+    name "RESOLVE_MHC (real: allele -> MHC sequence)"
+    script "../Module_4.nf"
+    process "RESOLVE_MHC"
+
+    test("resolves from the table, normalises the HLA- prefix, and keeps an explicit sequence") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/resolve/pairs.csv")
+                input[1] = file("${projectDir}/assets/mhc_sequences.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def lines = path(process.out.pairs.get(0)).readLines()
+            def header = lines[0].split(',') as List
+            def col = { row, name -> row.split(',', -1)[header.indexOf(name)] }
+
+            def r1 = lines.find { it.startsWith('r1,') }
+            def r2 = lines.find { it.startsWith('r2,') }
+            def r3 = lines.find { it.startsWith('r3,') }
+
+            // A*11:01 resolved from the table: the 275-aa alpha chain of MHC_SEQUENCE_DB
+            assert col(r1, 'mhca_seq').startsWith('GSHSMRYFYTSVSRPGRGEPRF')
+            assert col(r1, 'mhca_seq').size() == 275
+
+            // 'hla-a*11:01' is the same allele, normalised and resolved identically
+            assert col(r2, 'allele') == 'A*11:01'
+            assert col(r2, 'mhca_seq') == col(r1, 'mhca_seq')
+
+            // an explicit mhca_seq wins over the table, even for an allele the table lacks
+            assert col(r3, 'allele') == 'B*07:02'
+            assert col(r3, 'mhca_seq') == 'GSHSMRYFYTSVSRPGRGEPRF'
+
+            assert path(process.out.sm.get(0)).text.contains('m4_resolve_mhc.py')
+            assert path(process.out.sm.get(0)).text.contains('3 row(s)')
+        }
+    }
+
+    test("REGRESSION: an allele in neither the table nor the row is an error, not a fallback") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/resolve/pairs_unknown_allele.csv")
+                input[1] = file("${projectDir}/assets/mhc_sequences.tsv")
+                """
+            }
+        }
+        then {
+            assert !process.success
+            assert process.errorReport.contains('C*07:99')
+        }
+    }
+}

@@ -1,0 +1,97 @@
+// Tier 1 (unit, REAL). The sequence arm -> structure arm hand-off: the module models the
+// controls the sequence arm picked, not every pair.
+//
+// Three things are pinned here because getting any of them wrong changes which complexes are
+// modelled and how the figures are coloured:
+//   * a pair the sequence arm could NOT place is never selected as a negative control;
+//   * two pairs tied on the same percentile are not labelled each other's positive and negative;
+//   * a short panel narrows the slices instead of letting them overlap.
+nextflow_process {
+
+    name "SELECT_CONTROLS (real: sequence arm -> structure arm)"
+    script "../Module_4.nf"
+    process "SELECT_CONTROLS"
+
+    test("selects top/bottom per clonotype, keeps the characterised controls, skips unplaced pairs") {
+        when {
+            params { outdir = "$outputDir"; keep_peptides = 'HLLQVGLRWQR' }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/seq/seq_consolidated.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def lines = path(process.out.pairs.get(0)).readLines()
+            def header = lines[0].split(',') as List
+            def rows = lines.drop(1).collect { l ->
+                def f = l.split(',', -1)
+                [header, f].transpose().collectEntries()
+            }
+            def byPeptide = rows.collectEntries { [it.peptide, it] }
+
+            // TCR1's panel has four placed pairs: 100 / 62.5 / 62.5 / 25
+            assert byPeptide['GILGFVFTL'].selected_as == 'positive_control'   // always kept
+            assert byPeptide['NLVPMVATV'].selected_as == 'negative'
+            // the two tied at 62.5 cannot be each other's positive and negative control
+            assert byPeptide['MTFPATWTGAK'].selected_as == 'middle'
+            assert byPeptide['KLGGALQAK'].selected_as == 'middle'
+
+            // TCR2 has only two placed pairs, so the slices narrow to 1 and 1 rather than
+            // both ends claiming both rows
+            assert byPeptide['SLLMWITQC'].selected_as == 'positive_control'
+            assert byPeptide['MTYAAPLFVL'].selected_as == 'negative'
+
+            // --keep_peptides forces a named control in despite having no percentile
+            assert byPeptide['HLLQVGLRWQR'].selected_as == 'forced_keep'
+
+            // the selection is auditable: it carries what it was chosen on
+            assert byPeptide['NLVPMVATV'].seq_percentile_mean == '25.0'
+            assert byPeptide['NLVPMVATV'].seq_arm_agreement == 'both_low'
+            // and the V genes come across from the sequence arm's own column names
+            assert byPeptide['NLVPMVATV'].trav == 'TRAV8-3'
+            assert byPeptide['NLVPMVATV'].trbv == 'TRBV19'
+
+            assert path(process.out.sm.get(0)).text.contains('m4_select_controls.py')
+        }
+    }
+
+    test("REGRESSION: an unplaced pair is not selected as a negative control") {
+        when {
+            params { outdir = "$outputDir" }    // no keep_peptides this time
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/seq/seq_consolidated.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            // HLLQVGLRWQR has seq_arm_agreement=no_data: the sequence arm scored nothing for
+            // it, so it has no percentile to be at the bottom of. Treating it as a negative
+            // control is how an out-of-distribution peptide becomes a "confirmed non-binder".
+            assert !path(process.out.pairs.get(0)).text.contains('HLLQVGLRWQR')
+        }
+    }
+
+    test("stub: emits the structure arm's samplesheet schema") {
+        options "-stub"
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/seq/seq_consolidated.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def header = path(process.out.pairs.get(0)).readLines()[0]
+            ['id', 'tcr_id', 'cdr3a', 'cdr3b', 'peptide', 'allele', 'selected_as'].each {
+                assert header.contains(it)
+            }
+            assert path(process.out.sm.get(0)).text.contains('m4_select_controls.py')
+        }
+    }
+}

@@ -1,0 +1,234 @@
+// Tier 3 (end-to-end). The whole structure arm in stub, plus the guards, plus two entry
+// points run FOR REAL.
+//
+// The stubbed routes exist because the arm cannot run for real anywhere: TCRmodel2 needs a
+// GPU, AlphaFold 2.3 and the `scripts/` package that is not in this repo; TCRen and PyRosetta
+// are both licensed. What the stub tier pins is that the DAG wires up and that the optional
+// arms are genuinely optional.
+nextflow_pipeline {
+
+    name "Module_4 structure arm: DAG, guards and the real entry points"
+    script "../Module_4.nf"
+
+    test("default route: sequence arm -> selection -> model -> TCRen + contacts -> evidence -> figures") {
+        options "-stub"
+        when {
+            params {
+                consolidated    = "${projectDir}/tests/fixtures/seq/seq_consolidated.tsv"
+                ori_db          = "${projectDir}/assets"
+                tp_db           = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+
+            // the structure arm models the sequence arm's selection
+            assert path("$outputDir/samplesheet/pairs.csv").exists()
+            assert path("$outputDir/samplesheet/select_controls.summary").text.contains('selected from the sequence arm')
+            assert path("$outputDir/samplesheet/resolved_pairs.csv").exists()
+
+            // TCRen is the scoring step and runs by default
+            assert path("$outputDir/tcren").exists()
+            assert path("$outputDir/evidence/module4_structure_evidence.tsv").readLines()[0]
+                       .contains('tcren_score_sum')
+
+            // PyRosetta is interface QC and is OFF by default
+            assert !path("$outputDir/interface_qc").exists()
+
+            // the module's own figures, and not the QC panels
+            assert path("$outputDir/plots/fig_plddt_per_model.png").exists()
+            assert path("$outputDir/plots/fig_tcren_score.png").exists()
+            assert !path("$outputDir/plots/plot1_metrics_matrix.png").exists()
+        }
+    }
+
+    test("--run_pyrosetta adds the interface-QC arm and its panels") {
+        options "-stub"
+        when {
+            params {
+                consolidated    = "${projectDir}/tests/fixtures/seq/seq_consolidated.tsv"
+                ori_db          = "${projectDir}/assets"
+                tp_db           = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                run_pyrosetta   = true
+                groups          = "${projectDir}/tests/fixtures/evidence/groups.tsv"
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert path("$outputDir/interface_qc").exists()
+            assert path("$outputDir/plots/plot1_metrics_matrix.png").exists()
+            def header = path("$outputDir/evidence/module4_structure_evidence.tsv").readLines()[0]
+            assert header.contains('Interaction_dG_(REU)')
+            assert header.contains('tcren_score_sum')        // both, side by side
+        }
+    }
+
+    test("--pairs models an explicit set instead, skipping the selection") {
+        options "-stub"
+        when {
+            params {
+                pairs           = "${projectDir}/tests/fixtures/stub/pairs.csv"
+                ori_db          = "${projectDir}/assets"
+                tp_db           = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert !path("$outputDir/samplesheet/select_controls.summary").exists()
+            assert path("$outputDir/evidence/module4_structure_evidence.tsv").readLines().size() == 3
+        }
+    }
+
+    test("--unbound_refs adds the unbound pMHC and unbound TCR reference models") {
+        options "-stub"
+        when {
+            params {
+                pairs           = "${projectDir}/tests/fixtures/stub/pairs.csv"
+                ori_db          = "${projectDir}/assets"
+                tp_db           = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                unbound_refs    = true
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert path("$outputDir/unbound_pmhc").exists()
+            assert path("$outputDir/unbound_tcr").exists()
+        }
+    }
+
+    test("REGRESSION: neither --consolidated nor --pairs is rejected") {
+        options "-stub"
+        when {
+            params {
+                ori_db = "${projectDir}/assets"; tp_db = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                outdir = "$outputDir"
+            }
+        }
+        then { assert !workflow.success }
+    }
+
+    test("REGRESSION: both --consolidated and --pairs is rejected") {
+        options "-stub"
+        when {
+            params {
+                consolidated = "${projectDir}/tests/fixtures/seq/seq_consolidated.tsv"
+                pairs        = "${projectDir}/tests/fixtures/stub/pairs.csv"
+                ori_db = "${projectDir}/assets"; tp_db = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                outdir = "$outputDir"
+            }
+        }
+        then { assert !workflow.success }
+    }
+
+    test("REGRESSION: --ori_db is required, because it was an absolute /home/ubuntu path") {
+        options "-stub"
+        when {
+            params {
+                pairs = "${projectDir}/tests/fixtures/stub/pairs.csv"
+                tp_db = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                outdir = "$outputDir"
+            }
+        }
+        then { assert !workflow.success }
+    }
+
+    test("REGRESSION: --run_tcren without a pinned potential matrix is rejected") {
+        options "-stub"
+        when {
+            params {
+                pairs  = "${projectDir}/tests/fixtures/stub/pairs.csv"
+                ori_db = "${projectDir}/assets"; tp_db = "${projectDir}/assets"
+                outdir = "$outputDir"
+            }
+        }
+        then {
+            // only original_tcren matches the published benchmark, so an unpinned matrix
+            // silently makes two runs' scores incomparable
+            assert !workflow.success
+        }
+    }
+
+    test("REGRESSION: scoring STAG and supplying STAG probabilities are mutually exclusive") {
+        options "-stub"
+        when {
+            params {
+                pairs  = "${projectDir}/tests/fixtures/stub/pairs.csv"
+                ori_db = "${projectDir}/assets"; tp_db = "${projectDir}/assets"
+                tcren_potential    = 'original_tcren'
+                stag_score_script  = "${projectDir}/bin/m4_stag_logit.py"
+                stag_probabilities = "${projectDir}/tests/fixtures/stag/stag_probabilities.tsv"
+                outdir = "$outputDir"
+            }
+        }
+        then { assert !workflow.success }
+    }
+
+    test("dry run (REAL): resolves and validates every triple without a GPU or any external tool") {
+        when {
+            params {
+                pairs   = "${projectDir}/tests/fixtures/stub/pairs.csv"
+                dry_run = true
+                outdir  = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            // real MHC resolution against the asset table
+            assert path("$outputDir/samplesheet/resolved_pairs.csv").text.contains('GSHSMRYFY')
+            // the per-triple record, and nothing scored off a placeholder structure
+            assert path("$outputDir/structures/test_pep_1/dry_run.txt").text.contains('peptide_len=11')
+            assert !path("$outputDir/tcren").exists()
+            assert !path("$outputDir/contacts").exists()
+            assert path("$outputDir/evidence/module4_structure_evidence.tsv").exists()
+        }
+    }
+
+    test("PLOTS entry (REAL) redraws the figures on an existing evidence table") {
+        options "-entry PLOTS"
+        when {
+            params {
+                evidence    = "${projectDir}/tests/fixtures/evidence/module4_structure_evidence.tsv"
+                stats_glob  = "${projectDir}/tests/fixtures/stats/*_statistics.json"
+                stag_logits = "${projectDir}/tests/fixtures/collect/stag_logits.tsv"
+                outdir      = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert path("$outputDir/plots/fig_plddt_per_model.png").exists()
+            assert path("$outputDir/plots/fig_tcren_score.png").exists()
+            assert path("$outputDir/plots/fig_evidence_summary.tsv").exists()
+        }
+    }
+
+    test("SAMPLESHEET entry (REAL) builds a samplesheet from a clonotype x peptide design") {
+        options "-entry SAMPLESHEET"
+        when {
+            params {
+                labels     = "${projectDir}/tests/fixtures/design/labels.csv"
+                master     = "${projectDir}/tests/fixtures/design/master.csv"
+                tcr_db     = "${projectDir}/tests/fixtures/design/tcr_sequences.tsv"
+                allele_map = "${projectDir}/tests/fixtures/design/allele_map.tsv"
+                outdir     = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            def lines = path("$outputDir/samplesheet/pairs.csv").readLines()
+            assert lines.size() == 3                       // header + two designed pairs
+            assert lines.any { it.contains('MTFPATWTGAK') && it.contains('A*11:01') }
+            assert lines.any { it.contains('KILEGITLILK') && it.contains('A*33:03') }
+        }
+    }
+}

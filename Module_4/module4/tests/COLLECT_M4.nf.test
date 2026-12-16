@@ -1,0 +1,94 @@
+// Tier 1 (unit, REAL). The evidence table: statistics.json + PyRosetta row + contact metrics
+// + STAG logits + the samplesheet, joined on the job id. Needs pandas only.
+//
+// The assertion that matters most is the last one: per the root README the arms are reported
+// side by side and NOT collapsed, so there must be no combined score column.
+nextflow_process {
+
+    name "COLLECT_M4 (real: structure-arm evidence table)"
+    script "../Module_4.nf"
+    process "COLLECT_M4"
+
+    test("joins every evidence source on the job id and carries the design through") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = [ file("${projectDir}/tests/fixtures/collect/test_pep_1_statistics.json") ]
+                input[1] = [ file("${projectDir}/tests/fixtures/collect/test_pep_1_tcren_summary.tsv") ]
+                input[2] = [ file("${projectDir}/tests/fixtures/collect/test_pep_1_interface_energetics.tsv") ]
+                input[3] = [ file("${projectDir}/tests/fixtures/collect/test_pep_1_interface_metrics.tsv") ]
+                input[4] = file("${projectDir}/tests/fixtures/collect/stag_logits.tsv")
+                input[5] = file("${projectDir}/tests/fixtures/stub/pairs.csv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def lines = path(process.out.evidence.get(0)).readLines()
+            def header = lines[0].split('\t') as List
+            def row = lines[1].split('\t', -1)
+            def val = { name -> row[header.indexOf(name)] }
+
+            assert lines.size() == 2
+            assert val('id') == 'test_pep_1'
+
+            // the design travels with the scores
+            assert val('peptide') == 'MTFPATWTGAK'
+            assert val('allele')  == 'A*11:01'
+            assert val('label')   == 'positive'
+
+            // model confidence, straight from statistics.json's ranked_0
+            assert val('plddt')  == '85.4'
+            assert val('iptm')   == '0.82'
+            assert val('IpLDDT') == '76.20'
+            assert val('n_models') == '2'
+            assert val('plddt_mean_over_models') == '84.25'
+            assert val('tcra_tmplts') == '4jrx_D'
+
+            // TCRen, this arm's scoring step
+            assert val('tcren_score_sum') == '-4.525513'
+            assert val('tcren_potential') == 'original_tcren'
+
+            // PyRosetta interface QC
+            assert val('Interaction_dG_(REU)') == '-32.44'
+            assert val('Shape_Complementarity_(Sc)') == '0.671'
+
+            // contact metrics
+            assert val('contacts_total') == '41'
+            assert val('contacts_cdr3_peptide') == '12'
+
+            // the arms stay separate: per-arm evidence and pLDDT, no single collapsed call
+            assert !header.any { it.toLowerCase() in
+                ['combined_score', 'reactivity_call', 'consensus', 'final_score'] }
+
+            assert path(process.out.sm.get(0)).text.contains('m4_collect.py')
+            assert path(process.out.sm.get(0)).text.contains('no combined call')
+        }
+    }
+
+    test("runs with the optional PyRosetta QC arm off, leaving its columns absent") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = [ file("${projectDir}/tests/fixtures/collect/test_pep_1_statistics.json") ]
+                input[1] = [ file("${projectDir}/tests/fixtures/collect/test_pep_1_tcren_summary.tsv") ]
+                input[2] = file("${projectDir}/assets/NO_ENERGETICS")
+                input[3] = [ file("${projectDir}/tests/fixtures/collect/test_pep_1_interface_metrics.tsv") ]
+                input[4] = file("${projectDir}/assets/NO_STAG")
+                input[5] = file("${projectDir}/assets/NO_PAIRS")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def header = path(process.out.evidence.get(0)).readLines()[0]
+            assert header.contains('plddt')
+            assert header.contains('tcren_score_sum')           // the scoring step still ran
+            assert header.contains('contacts_total')
+            assert !header.contains('Interaction_dG_(REU)')     // PyRosetta QC did not run
+            assert !header.contains('stag_logit_mean')          // nor did the STAG arm
+        }
+    }
+}

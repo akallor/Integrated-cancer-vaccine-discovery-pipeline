@@ -1,0 +1,61 @@
+// Tier 1 (unit, REAL). The logit transform that get_logit_dataframe.py hardcoded.
+// The fixture holds that script's own flu_pos / flu_neg probabilities, so the first value is
+// checked against log(0.9971/0.0029) exactly. Needs pandas + numpy only.
+nextflow_process {
+
+    name "LOGIT_TABLE (real: STAG probabilities -> logits)"
+    script "../Module_4.nf"
+    process "LOGIT_TABLE"
+
+    test("logit-transforms every ranked-model probability and keeps the control label") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = [ file("${projectDir}/tests/fixtures/stag/stag_probabilities.tsv") ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def lines = path(process.out.logits.get(0)).readLines()
+            assert lines[0].split('\t') as List == ['Model', 'ranked_model', 'Control', 'Logit score']
+            assert lines.size() == 11          // 2 complexes x 5 ranked models + header
+
+            def first = lines[1].split('\t')
+            assert first[0] == 'test_pep_1'
+            assert first[2] == 'positive'
+            assert Math.abs(Double.parseDouble(first[3]) - Math.log(0.9971d / (1 - 0.9971d))) < 1e-9
+
+            // the negative control's probabilities straddle 0.5, so its logits straddle 0
+            def negs = lines.findAll { it.startsWith('test_pep_1_neg\t') }
+                            .collect { Double.parseDouble(it.split('\t')[3]) }
+            assert negs.size() == 5
+            assert negs.any { it > 0 } && negs.any { it < 0 }
+
+            assert path(process.out.sm.get(0)).text.contains('m4_stag_logit.py')
+            assert path(process.out.sm.get(0)).text.contains('10 logit score(s)')
+        }
+    }
+
+    test("probabilities at 0 and 1 are clipped rather than producing infinities") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = [ file("${projectDir}/tests/fixtures/stag/stag_probabilities_edge.tsv") ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def text = path(process.out.logits.get(0)).text
+            assert !text.contains('inf')
+            assert !text.contains('nan')
+            def vals = path(process.out.logits.get(0)).readLines().drop(1)
+                           .collect { Double.parseDouble(it.split('\t')[3]) }
+            assert vals.every { it.isFinite() }
+            assert vals.max() > 13 && vals.min() < -13      // +/- logit(1e-6)
+        }
+    }
+}
