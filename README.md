@@ -4,8 +4,6 @@ A modular Nextflow (DSL2) pipeline that takes nucleotide evidence through to ran
 evidence-backed vaccine candidates. Each module runs standalone or in sequence, on HPC
 (Slurm) or AWS, and ships with an `nf-test` suite.
 
-> Status: Modules 1–3 are released. Modules 4–5 are in development (see Roadmap).
-
 ## Purpose
 
 Non-canonical antigens from ncRNAs, ncORFs, introns, ERVs, UTRs, aberrant splicing and
@@ -53,7 +51,7 @@ Predicts presentation for the validated peptides with **MHCflurry** and **MHCnug
 confidence tier rather than by one tool's call. Outputs per-allele agreement statistics,
 concordance and count plots, and SHAP-based explanations of individual predictions.
 
-### Module 4 — TCR reactivity (in development)
+### Module 4 — TCR reactivity
 
 Two independent arms, deliberately kept separate:
 
