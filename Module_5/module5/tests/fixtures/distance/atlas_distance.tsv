@@ -1,0 +1,4 @@
+peptide	length	nearest_peptide_classI	nearest_source_ligand_classI	blosum62_norm_classI	atlas_distance_classI	pct_identity_classI	hamming_distance_classI	is_exact_match_classI	anchor_only_mismatch_classI
+KYKDRTNILF	10	KYKDRTNILL	atlas1|classI|len10	0.9500	0.0500	90.0	1	False	True
+SLLQHLIGLK	10	SLLQHLIGLV	atlas2|classI|len10	0.9300	0.0700	90.0	1	False	True
+GILGFVFTLK	10	QQWDEACTIR	atlas3|classI|len10	0.1200	0.8800	10.0	9	False	False

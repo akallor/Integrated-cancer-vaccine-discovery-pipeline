@@ -1,0 +1,45 @@
+// Tier 2 (contract, stub). Both calibration arms. These are stubbed on purpose: a real
+// fit needs a background with >= 10 positives and >= 10 negatives (joint_llr_calibration.py
+// exits below that) or a patient-grouped TESLA table big enough for GroupKFold, neither of
+// which belongs in a fixture. What is pinned here is the output contract the rest of the
+// pipeline and the README depend on.
+nextflow_process {
+
+    name "CALIBRATE_JOINT_LLR (stub contract)"
+    script "../Module_5.nf"
+    process "CALIBRATE_JOINT_LLR"
+    options "-stub"
+
+    test("emits LLR, odds multiplier, gate verdict and the abstain reason") {
+        when {
+            params {
+                outdir  = "$outputDir"
+                allele  = 'HLA-A*11:01'
+                mhc_col = 'presentation_percentile'
+            }
+            process {
+                """
+                input[0] = [ file("${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv") ]
+                input[1] = file("${projectDir}/tests/fixtures/calib/prime.tsv")
+                input[2] = file("${projectDir}/tests/fixtures/calib/tesla.tsv")
+                input[3] = file("${projectDir}/tests/fixtures/gates/panel_mhcflurry.tsv")
+                input[4] = file("${projectDir}/tests/fixtures/calib/prime.tsv")
+                input[5] = file("${projectDir}/assets/NO_GATES")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = path(process.out.llr.get(0)).readLines()
+            def hdr  = rows[0].split('\t') as List
+            assert hdr.containsAll(['peptide', 'LLR_joint', 'odds_multiplier',
+                                    'post_prob_at_prior', 'gate_pass', 'gate_reason'])
+            assert hdr.contains('presentation_percentile')   // the --mhc_col that was fitted
+            // the three-way outcome the script defines: pass, gated, abstain
+            assert rows.any { it.contains('\tTrue\t') }
+            assert rows.any { it.contains('exact self match') }
+            assert rows.any { it.contains('ABSTAIN (not HLA-A*11:01)') }
+            assert path(process.out.sm.get(0)).text.contains('joint_llr_calibration.py')
+        }
+    }
+}

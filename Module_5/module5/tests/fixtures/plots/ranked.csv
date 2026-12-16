@@ -1,0 +1,4 @@
+peptide,label,foreignness_score,dissimilarity
+KYKDRTNILF,positive,0.90,0.75
+SLLQHLIGLK,negative,,0.10
+GILGFVFTLK,negative,0.05,0.40

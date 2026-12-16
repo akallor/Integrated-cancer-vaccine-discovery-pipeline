@@ -1,0 +1,98 @@
+// Tier 1 (unit, REAL). The three figure processes, run for real on tiny fixtures; they
+// need matplotlib (+ scipy for the PRIME heatmap) and nothing else.
+nextflow_process {
+
+    name "PLOT_SELF_DUMBBELL (real)"
+    script "../Module_5.nf"
+    process "PLOT_SELF_DUMBBELL"
+
+    test("draws the candidate-vs-nearest-self dumbbell") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/distance/self_distance.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert path(process.out.fig.get(0)).exists()
+            assert path(process.out.fig.get(0)).toFile().length() > 0
+            assert path(process.out.sm.get(0)).text.contains('gap = self distance')
+        }
+    }
+}
+
+nextflow_process {
+
+    name "PLOT_PRIME_HEATMAP (real)"
+    script "../Module_5.nf"
+    process "PLOT_PRIME_HEATMAP"
+
+    test("ranks on the restricting allele when a restriction map is given") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/calib/prime.tsv")
+                input[1] = [ file("${projectDir}/tests/fixtures/plots/positives.txt") ]
+                input[2] = file("${projectDir}/tests/fixtures/plots/restriction_map.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success                  // regression: --positives takes peptide
+            assert path(process.out.fig.get(0)).toFile().length() > 0   // SEQUENCES, so the
+            assert path(process.out.sm.get(0)).text                     // file is expanded
+                       .contains('ranked on the restricting allele')    // in the process
+        }
+    }
+
+    test("falls back to the best-allele column and says so in the summary") {
+        when {
+            params { outdir = "$outputDir"; rank_col = '%Rank_bestAllele' }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/calib/prime.tsv")
+                input[1] = [ file("${projectDir}/tests/fixtures/plots/positives.txt") ]
+                input[2] = file("${projectDir}/assets/NO_RESTRICTION_MAP")
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert path(process.out.sm.get(0)).text.contains('best-of-N')
+        }
+    }
+}
+
+nextflow_process {
+
+    name "PLOT_SUMMARY_HEATMAPS (real)"
+    script "../Module_5.nf"
+    process "PLOT_SUMMARY_HEATMAPS"
+
+    test("draws the three ranked column heatmaps, NA foreignness included") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/plots/ranked.csv")
+                input[1] = file("${projectDir}/assets/NO_ATLAS_HITS")
+                """
+            }
+        }
+        then {
+            assert process.success
+            // the fixture has a missing foreignness value on purpose: no IEDB alignment is
+            // not a foreignness of zero, and the script draws it hatched rather than at the
+            // floor. The figure must still be produced.
+            def figs = path(process.out.fig.get(0)).list().collect { it.toString() }
+            assert figs.any { it.endsWith('fig_foreignness.png') }
+            assert figs.any { it.endsWith('fig_dissimilarity.png') }
+            assert figs.any { it.endsWith('fig_ligand_atlas.png') }
+            assert path(process.out.sm.get(0)).text.contains('not zero')
+        }
+    }
+}

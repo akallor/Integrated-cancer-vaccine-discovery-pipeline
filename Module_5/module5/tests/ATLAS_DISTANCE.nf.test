@@ -1,0 +1,66 @@
+// Tier 1 (unit, REAL). The Atlas scan on a 4-ligand fixture. The point of the fixture is
+// the class split: three class-I ligands and one 17-mer class-II ligand. The two tracks
+// must stay separate, so a 10-mer candidate gets a class-I distance from the class-I
+// track and a (large) class-II distance from a window of the class-II ligand -- never one
+// pooled number.
+nextflow_process {
+
+    name "ATLAS_DISTANCE (real: class I and II tracks kept separate)"
+    script "../Module_5.nf"
+    process "ATLAS_DISTANCE"
+
+    test("scores both tracks and flags the anchor-only class-I mismatch") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/stub/peptides_s1.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/stub/atlas.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = path(process.out.dist.get(0)).readLines()
+            def hdr  = rows[0].split('\t') as List
+            assert hdr.containsAll(['atlas_distance_classI', 'is_exact_match_classI',
+                                    'anchor_only_mismatch_classI', 'atlas_distance_classII'])
+
+            def byPep = rows[1..-1].collectEntries { r ->
+                def f = r.split('\t'); [(f[0]): [hdr, f].transpose().collectEntries()]
+            }
+            // KYKDRTNILF vs the ligand KYKDRTNILL differs at P-omega only: the TCR-facing
+            // surface is identical, which is exactly what the Atlas gate exists to catch
+            assert byPep['KYKDRTNILF'].nearest_peptide_classI == 'KYKDRTNILL'
+            assert byPep['KYKDRTNILF'].anchor_only_mismatch_classI == 'True'
+            assert byPep['KYKDRTNILF'].is_exact_match_classI == 'False'
+            // the class-II number comes from the class-II track and is far larger --
+            // evidence that the tracks were not pooled
+            assert (byPep['KYKDRTNILF'].atlas_distance_classII as double) >
+                   (byPep['KYKDRTNILF'].atlas_distance_classI  as double)
+
+            assert path(process.out.sm.get(0)).text.contains('ligand_atlas_distance.py')
+            assert path(process.out.fasta.get(0)).text.startsWith('>atlas1|class')
+        }
+    }
+
+    test("stub: emits both class tracks") {
+        options "-stub"
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/stub/peptides_s1.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/stub/atlas.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def hdr = path(process.out.dist.get(0)).readLines()[0]
+            assert hdr.contains('atlas_distance_classI')
+            assert hdr.contains('atlas_distance_classII')
+            assert hdr.contains('anchor_only_mismatch_classI')
+        }
+    }
+}

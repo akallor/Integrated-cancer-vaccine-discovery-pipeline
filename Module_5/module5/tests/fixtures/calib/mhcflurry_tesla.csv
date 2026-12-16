@@ -1,0 +1,4 @@
+peptide,allele,affinity,affinity_percentile,processing_score,presentation_score,presentation_percentile
+KYKDRTNILF,A*11:01,45.2,0.30,0.81,0.93,0.21
+SLLQHLIGLK,A*11:01,780.0,1.50,0.42,0.55,1.80
+GILGFVFTLK,B*07:02,310.0,0.90,0.60,0.70,0.95
