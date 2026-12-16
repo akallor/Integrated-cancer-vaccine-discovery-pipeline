@@ -1,0 +1,49 @@
+// Tier 1 (unit, REAL). The four figures run_pyrosetta.py drew at the end of its loop.
+// The second case is the regression for that script's hardcoded eight-complex group mapping:
+// without a --groups table the positive-vs-control panel must be SKIPPED, not drawn all-NaN.
+// Needs matplotlib, pandas, seaborn.
+nextflow_process {
+
+    name "INTERFACE_PLOTS (real: interface energetics figures)"
+    script "../Module_4.nf"
+    process "INTERFACE_PLOTS"
+
+    test("draws all four panels when the positive/control pairing is supplied") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/evidence/module4_structure_evidence.tsv")
+                input[1] = file("${projectDir}/tests/fixtures/evidence/groups.tsv")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def figs = process.out.figures.get(0).collect { it.toString().split('/')[-1] }.toSet()
+            assert figs == ['plot1_metrics_matrix.png', 'plot2_dg_vs_shape.png',
+                            'plot3_bsa_vs_packstat.png', 'plot4_pair_comparison.png'].toSet()
+            assert figs.every { f -> path("$outputDir/plots/$f").exists() }
+            assert path(process.out.sm.get(0)).text.contains('4 figure(s)')
+        }
+    }
+
+    test("REGRESSION: with no groups table the pos/control panel is skipped, not drawn empty") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/evidence/module4_structure_evidence.tsv")
+                input[1] = file("${projectDir}/assets/NO_GROUPS")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def figs = process.out.figures.get(0).collect { it.toString().split('/')[-1] }
+            assert figs.size() == 3
+            assert !figs.contains('plot4_pair_comparison.png')
+            assert path(process.out.sm.get(0)).text.contains('3 figure(s)')
+        }
+    }
+}

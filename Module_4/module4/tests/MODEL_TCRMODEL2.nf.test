@@ -1,0 +1,123 @@
+// Tier 2 (contract, stub) + the REAL --dry_run path.
+//
+// The stub pins the output contract: ranked_{0..4}.pdb, a uniquely named statistics.json
+// (so several complexes can be staged side by side in COLLECT_M4) and a summary naming the
+// dispatched script and the ranked_0 pLDDT.
+//
+// The dry run is real: it resolves every sequence and enforces TCRmodel2's own peptide-length
+// rules (8-15 aa class I, exactly 11 aa class II) without AlphaFold, a GPU, or the
+// TCRmodel2 `scripts/` package — the last of which is not in this repo, so a full model run
+// cannot be tested here at all.
+nextflow_process {
+
+    name "MODEL_TCRMODEL2"
+    script "../Module_4.nf"
+    process "MODEL_TCRMODEL2"
+
+    def META = """[ id: 'test_pep_1', tcr_id: 'tcr1',
+                    cdr3a: 'CAGEDSGAGSYQLTF', cdr3b: 'CASSPPSTDTQYF',
+                    peptide: 'MTFPATWTGAK', allele: 'A*11:01', label: 'positive',
+                    tcra_seq: 'GQQVMQIPQYQHVQEGEDFTTYC', tcrb_seq: 'NAGVTQTPKFQVLKTGQSMTLQC',
+                    mhca_seq: 'GSHSMRYFYTSVSRPGRGEPRF', mhcb_seq: '', hla_class: 1 ]"""
+
+    test("stub: five ranked models, a uniquely named statistics.json, and the pLDDT in the summary") {
+        options "-stub"
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = tuple(${META}, [:])
+                input[1] = file("${projectDir}/assets/NO_ORI_DB")
+                input[2] = file("${projectDir}/assets/NO_TP_DB")
+                input[3] = file("${projectDir}/assets/NO_TCRMODEL2_SCRIPTS")
+                """
+            }
+        }
+        then {
+            assert process.success
+
+            def models = process.out.models.get(0)[1].collect { it.toString().split('/')[-1] }
+            assert models.toSet() == (0..4).collect { "ranked_${it}.pdb" }.toSet()
+            assert process.out.top.get(0)[1].toString().endsWith('test_pep_1/ranked_0.pdb')
+
+            // the job id is in the statistics filename, so COLLECT_M4 can stage many at once
+            assert process.out.stats.get(0)[1].toString().endsWith('test_pep_1_statistics.json')
+            def stats = path(process.out.stats.get(0)[1]).text
+            assert stats.contains('tcr-pmhc_iptm')
+            assert stats.contains('IpLDDT')
+            assert stats.contains('cdr3a_plddt')
+
+            def sm = path(process.out.sm.get(0)).text
+            assert sm.contains('run_tcrmodel2.py')
+            assert sm.contains('pLDDT=85.4')
+        }
+    }
+
+    test("dry run (REAL): records every resolved input without invoking AlphaFold") {
+        when {
+            params { outdir = "$outputDir"; dry_run = true }
+            process {
+                """
+                input[0] = tuple(${META}, [:])
+                input[1] = file("${projectDir}/assets/NO_ORI_DB")
+                input[2] = file("${projectDir}/assets/NO_TP_DB")
+                input[3] = file("${projectDir}/assets/NO_TCRMODEL2_SCRIPTS")
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rec = path(process.out.dryrun.get(0)).text
+            assert rec.contains('job_id=test_pep_1')
+            assert rec.contains('peptide_len=11')
+            assert rec.contains('hla_class=1')
+            assert rec.contains('mhca_len=22')
+            assert rec.contains('cdr3b=CASSPPSTDTQYF')
+            assert path(process.out.sm.get(0)).text.contains('DRY_RUN')
+        }
+    }
+
+    test("REGRESSION: a class I peptide outside 8-15 aa is rejected before AlphaFold is called") {
+        when {
+            params { outdir = "$outputDir"; dry_run = true }
+            process {
+                """
+                input[0] = tuple(
+                    [ id: 'too_long', tcr_id: 'tcr1', cdr3a: 'CAGEDSGAGSYQLTF', cdr3b: 'CASSPPSTDTQYF',
+                      peptide: 'MTFPATWTGAKMTFPATWTGAK', allele: 'A*11:01', label: 'positive',
+                      tcra_seq: 'GQQVMQIPQYQHVQEGEDFTTYC', tcrb_seq: 'NAGVTQTPKFQVLKTGQSMTLQC',
+                      mhca_seq: 'GSHSMRYFYTSVSRPGRGEPRF', mhcb_seq: '', hla_class: 1 ], [:])
+                input[1] = file("${projectDir}/assets/NO_ORI_DB")
+                input[2] = file("${projectDir}/assets/NO_TP_DB")
+                input[3] = file("${projectDir}/assets/NO_TCRMODEL2_SCRIPTS")
+                """
+            }
+        }
+        then {
+            assert !process.success
+            assert process.errorReport.contains('class I TCRmodel2 needs 8-15')
+        }
+    }
+
+    test("REGRESSION: a class II peptide that is not exactly 11 aa is rejected") {
+        when {
+            params { outdir = "$outputDir"; dry_run = true }
+            process {
+                """
+                input[0] = tuple(
+                    [ id: 'cls2_bad', tcr_id: 'tcr1', cdr3a: 'CAGEDSGAGSYQLTF', cdr3b: 'CASSPPSTDTQYF',
+                      peptide: 'MTFPATWTGA', allele: 'DRB1*15:01', label: 'positive',
+                      tcra_seq: 'GQQVMQIPQYQHVQEGEDFTTYC', tcrb_seq: 'NAGVTQTPKFQVLKTGQSMTLQC',
+                      mhca_seq: 'GSHSMRYFYTSVSRPGRGEPRF', mhcb_seq: 'GDTRPRFLWQLKFECHFFN', hla_class: 2 ], [:])
+                input[1] = file("${projectDir}/assets/NO_ORI_DB")
+                input[2] = file("${projectDir}/assets/NO_TP_DB")
+                input[3] = file("${projectDir}/assets/NO_TCRMODEL2_SCRIPTS")
+                """
+            }
+        }
+        then {
+            assert !process.success
+            assert process.errorReport.contains('class II TCRmodel2 needs exactly 11')
+        }
+    }
+}

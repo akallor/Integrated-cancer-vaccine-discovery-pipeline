@@ -1,0 +1,3 @@
+[m4_resolve_mhc] 1 row(s) have an allele that is not in mhc_sequences.tsv and no explicit mhca_seq:
+    u1: C*07:99
+  Add the allele to the table (assets/mhc_sequences.tsv) or give mhca_seq on the samplesheet. Substituting a different allele would silently change which complex is modelled.

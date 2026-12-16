@@ -1,0 +1,5 @@
+id	peptide	allele	label	plddt	Interaction_dG_(REU)	BSA_(A2)	Shape_Complementarity_(Sc)	PackStat_Score	contacts_total
+test_pep_1	MTFPATWTGAK	A*11:01	positive	85.4	-32.44	1812.5	0.671	0.602	40
+test_pep_1_neg	KILEGITLILK	A*33:03	negative	84.4	-14.07	902.1	0.521	0.481	37
+flu_pos	GILGFVFTL	A*02:01	positive	83.4	-41.22	2104.7	0.712	0.64	34
+flu_neg	SLLMWITQC	A*02:01	negative	82.4	-11.95	742.3	0.498	0.455	31

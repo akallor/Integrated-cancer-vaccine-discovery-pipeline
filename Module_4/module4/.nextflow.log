@@ -1,0 +1,129 @@
+Dec-16 19:25:55.074 [main] DEBUG nextflow.cli.Launcher - Setting HTTPS proxy: ProxyConfig[protocol=https; host=127.0.0.1; port=44483]
+Dec-16 19:25:55.102 [main] DEBUG nextflow.cli.Launcher - Setting https proxy: ProxyConfig[protocol=https; host=127.0.0.1; port=44483]
+Dec-16 19:25:55.104 [main] DEBUG nextflow.cli.Launcher - $> nextflow run Module_4.nf --pairs tests/fixtures/resolve/pairs_unknown_allele.csv --dry_run --outdir /tmp/m4reg -profile test
+Dec-16 19:25:55.153 [main] DEBUG nextflow.cli.CmdRun - N E X T F L O W  ~  version 25.04.4
+Dec-16 19:25:55.179 [main] DEBUG nextflow.plugin.PluginsFacade - Using dev plugins mode
+Dec-16 19:25:55.184 [main] DEBUG nextflow.plugin.PluginsFacade - Setting up plugin manager > mode=dev; embedded=false; plugins-dir=plugins; core-plugins: nf-amazon@2.15.0,nf-azure@1.16.0,nf-cloudcache@0.4.3,nf-codecommit@0.2.3,nf-console@1.2.1,nf-google@1.21.0,nf-k8s@1.0.0,nf-tower@1.11.3,nf-wave@1.12.1
+Dec-16 19:25:55.187 [main] DEBUG nextflow.plugin.DevPluginManager - Add plugin root repository: plugins
+Dec-16 19:25:55.191 [main] INFO  o.pf4j.DefaultPluginStatusProvider - Enabled plugins: []
+Dec-16 19:25:55.192 [main] INFO  o.pf4j.DefaultPluginStatusProvider - Disabled plugins: []
+Dec-16 19:25:55.196 [main] INFO  org.pf4j.DefaultPluginManager - PF4J version 3.12.0 in 'development' mode
+Dec-16 19:25:55.203 [main] WARN  org.pf4j.AbstractPluginManager - No 'plugins' root
+Dec-16 19:25:55.206 [main] INFO  org.pf4j.AbstractPluginManager - No plugins
+Dec-16 19:25:55.227 [main] DEBUG nextflow.config.ConfigBuilder - Found config local: /home/user/Integrated-cancer-vaccine-discovery-pipeline/Module_4/module4/nextflow.config
+Dec-16 19:25:55.230 [main] DEBUG nextflow.config.ConfigBuilder - Parsing config file: /home/user/Integrated-cancer-vaccine-discovery-pipeline/Module_4/module4/nextflow.config
+Dec-16 19:25:55.257 [main] DEBUG n.secret.LocalSecretsProvider - Secrets store: /root/.nextflow/secrets/store.json
+Dec-16 19:25:55.261 [main] DEBUG nextflow.secret.SecretsLoader - Discovered secrets providers: [nextflow.secret.LocalSecretsProvider@27068a50] - activable => nextflow.secret.LocalSecretsProvider@27068a50
+Dec-16 19:25:55.274 [main] DEBUG nextflow.config.ConfigBuilder - Applying config profile: `test`
+Dec-16 19:25:55.837 [main] DEBUG nextflow.config.ConfigBuilder - Available config profiles: [standard, test, conda, awsbatch, gpu]
+Dec-16 19:25:55.880 [main] DEBUG nextflow.cli.CmdRun - Applied DSL=2 from script declaration
+Dec-16 19:25:55.901 [main] DEBUG nextflow.cli.CmdRun - Launching `Module_4.nf` [lonely_lattes] DSL2 - revision: c404cdc292
+Dec-16 19:25:55.902 [main] DEBUG nextflow.plugin.PluginsFacade - Plugins resolved requirement=[]
+Dec-16 19:25:55.953 [main] DEBUG nextflow.Session - Session UUID: 66fea8f9-ffbb-4946-983d-e6ee760acf7c
+Dec-16 19:25:55.954 [main] DEBUG nextflow.Session - Run name: lonely_lattes
+Dec-16 19:25:55.954 [main] DEBUG nextflow.Session - Executor pool size: 4
+Dec-16 19:25:55.962 [main] DEBUG nextflow.file.FilePorter - File porter settings maxRetries=3; maxTransfers=50; pollTimeout=null
+Dec-16 19:25:55.967 [main] DEBUG nextflow.util.ThreadPoolBuilder - Creating thread pool 'FileTransfer' minSize=10; maxSize=12; workQueue=LinkedBlockingQueue[-1]; allowCoreThreadTimeout=false
+Dec-16 19:25:55.988 [main] DEBUG nextflow.cli.CmdRun - 
+  Version: 25.04.4 build 5950
+  Created: 16-06-2025 14:23 UTC 
+  System: Linux 6.18.44-fc-v2641
+  Runtime: Groovy 4.0.26 on OpenJDK 64-Bit Server VM 21.0.13.1+2-1-24.04.1-Ubuntu
+  Encoding: UTF-8 (ANSI_X3.4-1968)
+  Process: 3750@vm [127.0.0.1]
+  CPUs: 4 - Mem: 13.4 GB (13.1 GB) - Swap: 0 (0)
+Dec-16 19:25:56.022 [main] DEBUG nextflow.Session - Work-dir: /home/user/Integrated-cancer-vaccine-discovery-pipeline/Module_4/module4/work [ext2/ext3]
+Dec-16 19:25:56.063 [main] DEBUG nextflow.executor.ExecutorFactory - Extension executors providers=[]
+Dec-16 19:25:56.072 [main] DEBUG nextflow.Session - Observer factory: DefaultObserverFactory
+Dec-16 19:25:56.078 [main] DEBUG nextflow.Session - Observer factory (v2): LinObserverFactory
+Dec-16 19:25:56.102 [main] DEBUG nextflow.cache.CacheFactory - Using Nextflow cache factory: nextflow.cache.DefaultCacheFactory
+Dec-16 19:25:56.111 [main] DEBUG nextflow.util.CustomThreadPool - Creating default thread pool > poolSize: 5; maxThreads: 1000
+Dec-16 19:25:56.154 [main] DEBUG nextflow.Session - Session start
+Dec-16 19:25:57.334 [main] DEBUG nextflow.script.ScriptRunner - > Launching execution
+Dec-16 19:25:57.473 [main] INFO  nextflow.script.BaseScript - 
+===========================================================================
+ Module_4  |  TCR reactivity -- STRUCTURE AND ENERGETICS ARM
+ pairs      : tests/fixtures/resolve/pairs_unknown_allele.csv
+ mhc table  : /home/user/Integrated-cancer-vaccine-discovery-pipeline/Module_4/module4/assets/mhc_sequences.tsv
+ ori_db     : (dry run)
+ tp_db      : (dry run)
+ tcrmodel2  : NOT SUPPLIED -- the scripts/ package is not vendored
+ stitchr    : no
+ unbound    : no
+ energetics : PyRosetta, interface DE_CA
+ STAG-LLM   : skipped (no scorer supplied)
+ plots      : yes
+ dry run    : true
+ NOTE: the sequence arm (NetTCR-2.2 / pMTnet) is not part of this file; the
+       README keeps the arms separate and this module reports per-arm evidence.
+===========================================================================
+
+Dec-16 19:25:57.598 [main] DEBUG nextflow.script.ProcessConfig - Config settings `withName:RESOLVE_MHC` matches process PREPARE_PAIRS:RESOLVE_MHC
+Dec-16 19:25:57.637 [main] DEBUG nextflow.executor.ExecutorFactory - << taskConfig executor: local
+Dec-16 19:25:57.638 [main] DEBUG nextflow.executor.ExecutorFactory - >> processorType: 'local'
+Dec-16 19:25:57.649 [main] DEBUG nextflow.executor.Executor - [warm up] executor > local
+Dec-16 19:25:57.658 [main] DEBUG n.processor.LocalPollingMonitor - Creating local task monitor for executor 'local' > cpus=4; memory=13.4 GB; capacity=4; pollInterval=100ms; dumpInterval=5m
+Dec-16 19:25:57.660 [main] DEBUG n.processor.TaskPollingMonitor - >>> barrier register (monitor: local)
+Dec-16 19:25:57.690 [main] DEBUG nextflow.processor.TaskProcessor - Creating process 'PREPARE_PAIRS:RESOLVE_MHC': maxForks=0; fair=false; array=0
+Dec-16 19:25:57.860 [main] DEBUG nextflow.script.ProcessConfig - Config settings `withLabel:gpu` matches labels `gpu` for process with name STRUCTURE_ARM:MODEL_TCRMODEL2
+Dec-16 19:25:57.861 [main] DEBUG nextflow.script.ProcessConfig - Config settings `withName:MODEL_TCRMODEL2` matches process STRUCTURE_ARM:MODEL_TCRMODEL2
+Dec-16 19:25:57.871 [main] DEBUG nextflow.executor.ExecutorFactory - << taskConfig executor: local
+Dec-16 19:25:57.871 [main] DEBUG nextflow.executor.ExecutorFactory - >> processorType: 'local'
+Dec-16 19:25:57.872 [main] DEBUG nextflow.processor.TaskProcessor - Creating process 'STRUCTURE_ARM:MODEL_TCRMODEL2': maxForks=0; fair=false; array=0
+Dec-16 19:25:57.893 [main] DEBUG nextflow.script.ProcessConfig - Config settings `withName:COLLECT_M4` matches process STRUCTURE_ARM:COLLECT_M4
+Dec-16 19:25:57.895 [main] DEBUG nextflow.executor.ExecutorFactory - << taskConfig executor: local
+Dec-16 19:25:57.895 [main] DEBUG nextflow.executor.ExecutorFactory - >> processorType: 'local'
+Dec-16 19:25:57.896 [main] DEBUG nextflow.processor.TaskProcessor - Creating process 'STRUCTURE_ARM:COLLECT_M4': maxForks=0; fair=false; array=0
+Dec-16 19:25:57.913 [main] DEBUG nextflow.Session - Workflow process names [dsl2]: SCORE_STAG_LLM, STRUCTURE_ARM:COLLECT_M4, PREPARE_PAIRS:RESOLVE_MHC, BUILD_SAMPLESHEET, COLLECT_M4, STITCHR, INTERFACE_CONTACTS, MODEL_UB_PMHC, STRUCTURE_ARM:MODEL_TCRMODEL2, MODEL_TCRMODEL2, INTERFACE_PLOTS, RELAX_SCORE_PYROSETTA, RESOLVE_MHC, LOGIT_TABLE, MODEL_UB_TCR
+Dec-16 19:25:57.919 [main] DEBUG nextflow.Session - Igniting dataflow network (9)
+Dec-16 19:25:57.920 [main] DEBUG nextflow.processor.TaskProcessor - Starting process > PREPARE_PAIRS:RESOLVE_MHC
+Dec-16 19:25:57.920 [main] DEBUG nextflow.processor.TaskProcessor - Starting process > STRUCTURE_ARM:MODEL_TCRMODEL2
+Dec-16 19:25:57.923 [main] DEBUG nextflow.processor.TaskProcessor - Starting process > STRUCTURE_ARM:COLLECT_M4
+Dec-16 19:25:57.923 [main] DEBUG nextflow.script.ScriptRunner - Parsed script files:
+  Script_e78edb6cb994ff44: /home/user/Integrated-cancer-vaccine-discovery-pipeline/Module_4/module4/Module_4.nf
+Dec-16 19:25:57.923 [main] DEBUG nextflow.script.ScriptRunner - > Awaiting termination 
+Dec-16 19:25:57.923 [main] DEBUG nextflow.Session - Session await
+Dec-16 19:25:58.135 [Task submitter] DEBUG n.executor.local.LocalTaskHandler - Launch cmd line: /bin/bash -ue .command.run
+Dec-16 19:25:58.139 [Task submitter] INFO  nextflow.Session - [e1/de649a] Submitted process > PREPARE_PAIRS:RESOLVE_MHC (resolve_mhc)
+Dec-16 19:25:58.234 [Task monitor] DEBUG n.processor.TaskPollingMonitor - Task completed > TaskHandler[id: 1; name: PREPARE_PAIRS:RESOLVE_MHC (resolve_mhc); status: COMPLETED; exit: 1; error: -; workDir: /home/user/Integrated-cancer-vaccine-discovery-pipeline/Module_4/module4/work/e1/de649aa47e3b874dd173f9557a0d08]
+Dec-16 19:25:58.236 [Task monitor] DEBUG nextflow.util.ThreadPoolBuilder - Creating thread pool 'TaskFinalizer' minSize=10; maxSize=12; workQueue=LinkedBlockingQueue[-1]; allowCoreThreadTimeout=false
+Dec-16 19:25:58.252 [TaskFinalizer-1] DEBUG nextflow.processor.TaskProcessor - Handling unexpected condition for
+  task: name=PREPARE_PAIRS:RESOLVE_MHC (resolve_mhc); work-dir=/home/user/Integrated-cancer-vaccine-discovery-pipeline/Module_4/module4/work/e1/de649aa47e3b874dd173f9557a0d08
+  error [nextflow.exception.ProcessFailedException]: Process `PREPARE_PAIRS:RESOLVE_MHC (resolve_mhc)` terminated with an error exit status (1)
+Dec-16 19:25:58.284 [TaskFinalizer-1] ERROR nextflow.processor.TaskProcessor - Error executing process > 'PREPARE_PAIRS:RESOLVE_MHC (resolve_mhc)'
+
+Caused by:
+  Process `PREPARE_PAIRS:RESOLVE_MHC (resolve_mhc)` terminated with an error exit status (1)
+
+
+Command executed:
+
+  set -euo pipefail
+  python3 "$(command -v m4_resolve_mhc.py)"         --pairs "pairs_unknown_allele.csv" --mhc-table "mhc_sequences.tsv" --out resolved_pairs.csv
+  NR=$(( $(wc -l < resolved_pairs.csv) - 1 ))
+  echo "RESOLVE_MHC [script=m4_resolve_mhc.py]: ${NR} row(s) resolved against mhc_sequences.tsv"         | tee resolve_mhc.summary
+
+Command exit status:
+  1
+
+Command output:
+  (empty)
+
+Command error:
+  [m4_resolve_mhc] 1 row(s) have an allele that is not in mhc_sequences.tsv and no explicit mhca_seq:
+      u1: C*07:99
+    Add the allele to the table (assets/mhc_sequences.tsv) or give mhca_seq on the samplesheet. Substituting a different allele would silently change which complex is modelled.
+
+Work dir:
+  /home/user/Integrated-cancer-vaccine-discovery-pipeline/Module_4/module4/work/e1/de649aa47e3b874dd173f9557a0d08
+
+Tip: you can replicate the issue by changing to the process work dir and entering the command `bash .command.run`
+Dec-16 19:25:58.307 [main] DEBUG nextflow.Session - Session await > all processes finished
+Dec-16 19:25:58.309 [TaskFinalizer-1] DEBUG nextflow.Session - Session aborted -- Cause: Process `PREPARE_PAIRS:RESOLVE_MHC (resolve_mhc)` terminated with an error exit status (1)
+Dec-16 19:25:58.352 [main] DEBUG nextflow.Session - Session await > all barriers passed
+Dec-16 19:25:58.352 [Task monitor] DEBUG n.processor.TaskPollingMonitor - <<< barrier arrives (monitor: local) - terminating tasks monitor poll loop
+Dec-16 19:25:58.355 [main] INFO  nextflow.script.BaseScript - 
+Dec-16 19:25:58.356 [main] INFO  nextflow.script.BaseScript -   Module_4 FAILED  (see .nextflow.log)
+Dec-16 19:25:58.361 [main] DEBUG n.trace.WorkflowStatsObserver - Workflow completed > WorkflowStats[succeededCount=0; failedCount=1; ignoredCount=0; cachedCount=0; pendingCount=0; submittedCount=0; runningCount=0; retriesCount=0; abortedCount=0; succeedDuration=0ms; failedDuration=60ms; cachedDuration=0ms;loadCpus=0; loadMemory=0; peakRunning=1; peakCpus=1; peakMemory=2 GB; ]
+Dec-16 19:25:58.501 [main] DEBUG nextflow.cache.CacheDB - Closing CacheDB done
+Dec-16 19:25:58.517 [main] DEBUG nextflow.script.ScriptRunner - > Execution complete -- Goodbye

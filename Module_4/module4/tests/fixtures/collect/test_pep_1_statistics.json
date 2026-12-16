@@ -1,0 +1,31 @@
+{
+    "ranked_0": {
+        "ranking_confidence": 0.81,
+        "plddt": 85.4,
+        "ptm": 0.74,
+        "iptm": 0.82,
+        "tcr-pmhc_iptm": 0.66,
+        "cdr3a_plddt": 78.1,
+        "cdr3b_plddt": 80.3,
+        "IpLDDT": "76.20"
+    },
+    "ranked_1": {
+        "ranking_confidence": 0.78,
+        "plddt": 83.1,
+        "ptm": 0.72,
+        "iptm": 0.79,
+        "tcr-pmhc_iptm": 0.61,
+        "cdr3a_plddt": 75.0,
+        "cdr3b_plddt": 77.9,
+        "IpLDDT": "74.10"
+    },
+    "pmhc_tmplts": [
+        "5d2n_A"
+    ],
+    "tcra_tmplts": [
+        "4jrx_D"
+    ],
+    "tcrb_tmplts": [
+        "4jrx_E"
+    ]
+}

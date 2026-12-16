@@ -1,0 +1,86 @@
+// Tier 1 (unit, REAL) + tier 2 (contract, stub) for the contact-map step.
+// The real case runs interface_hydrophobicity.py on a tiny four-chain fixture laid out like
+// TCRmodel2 output (A=MHC, C=peptide, D/E=TCRa/b, CDR3 sequences placed in D and E), so the
+// CDR3 x peptide submatrix — the part of the script that carries the specificity signal — is
+// actually exercised. Counts are pinned so a change in the contact definition fails loudly.
+// Needs biopython, numpy, pandas, matplotlib; no GPU and no PyRosetta.
+nextflow_process {
+
+    name "INTERFACE_CONTACTS"
+    script "../Module_4.nf"
+    process "INTERFACE_CONTACTS"
+
+    test("real: contact map, CDR3 x peptide submatrix and the PyMOL colouring script") {
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = tuple(
+                    [ id: 'fixture', tcr_id: 'tcr1',
+                      cdr3a: 'CAGEDSGAGSYQLTF', cdr3b: 'CASSPPSTDTQYF',
+                      peptide: 'MTWGK', allele: 'A*11:01', label: 'positive' ],
+                    file("${projectDir}/tests/fixtures/pdb/ranked_0.pdb")
+                )
+                """
+            }
+        }
+        then {
+            assert process.success
+
+            def m = path(process.out.metrics.get(0)[1]).readLines()
+            def header = m[0].split('\t') as List
+            def row = m[1].split('\t', -1)
+            def val = { name -> row[header.indexOf(name)] }
+
+            assert val('label') == 'fixture'
+            // pinned to the fixture geometry: all 27 contacts are CDR3 x peptide,
+            // split 14 (CDR3a) / 13 (CDR3b) across all five peptide residues
+            assert val('contacts_total') == '27'
+            assert val('contacts_cdr3_peptide') == '27'
+            assert val('cdr3a_contacts_peptide') == '14'
+            assert val('cdr3b_contacts_peptide') == '13'
+            assert val('peptide_residues_contacted') == '5'
+            assert val('hbonds_cdr3_peptide') == '4'
+            // sign-unambiguous: buried SASA is positive
+            assert Double.parseDouble(val('buried_sasa_total_A2')) > 0
+
+            // the contact table distinguishes CDR3a from CDR3b per contact
+            def contacts = path(process.out.contacts.get(0)).text
+            assert contacts.contains('CDR3a')
+            assert contacts.contains('CDR3b')
+
+            // every figure and the PyMOL script are named after the job id, not ranked_0,
+            // so collected outputs from different complexes cannot collide
+            def figs = process.out.figures.get(0).collect { it.toString().split('/')[-1] }
+            assert figs.contains('fixture_interface_full.png')
+            assert figs.contains('fixture_cdr3_peptide.png')
+            assert process.out.pymol.get(0).toString().endsWith('fixture_colour_by_hydrophobicity.pml')
+
+            assert path(process.out.sm.get(0)).text.contains('interface_hydrophobicity.py')
+        }
+    }
+
+    test("stub: emits the metrics schema and records the dispatched script") {
+        options "-stub"
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = tuple(
+                    [ id: 'test_pep_1', tcr_id: 'tcr1',
+                      cdr3a: 'CAGEDSGAGSYQLTF', cdr3b: 'CASSPPSTDTQYF',
+                      peptide: 'MTFPATWTGAK', allele: 'A*11:01', label: 'positive' ],
+                    file("${projectDir}/tests/fixtures/pdb/ranked_0.pdb")
+                )
+                """
+            }
+        }
+        then {
+            assert process.success
+            def cols = path(process.out.metrics.get(0)[1]).readLines()[0]
+            assert cols.contains('contacts_cdr3_peptide')
+            assert cols.contains('buried_sasa_total_A2')
+            assert path(process.out.sm.get(0)).text.contains('interface_hydrophobicity.py')
+        }
+    }
+}
