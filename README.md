@@ -14,7 +14,7 @@ a single predictor's score.
 
 ## Modules
 
-### Module 1 — Translation
+### Module 1 - Translation
 
 Turns nucleotide evidence into an origin-annotated protein FASTA that seeds the Module 2
 search database.
@@ -30,7 +30,7 @@ search database.
 - **Output:** peptide FASTA and TSV, each record carrying its provenance, plus optional
   IGV-style or Gviz panels.
 
-### Module 2 — MS/MS validation
+### Module 2 - MS/MS validation
 
 Tests the translated candidates against immunopeptidomics evidence.
 
@@ -44,14 +44,14 @@ Tests the translated candidates against immunopeptidomics evidence.
   each group, following the NewAnce principle. The success criterion is recovery of known
   presented peptides at the chosen threshold, not raw PSM counts.
 
-### Module 3 — MHC binding
+### Module 3 - MHC binding
 
 Predicts presentation for the validated peptides with **MHCflurry** and **MHCnuggets**
 (class I and II arms), then reconciles them: Each peptide is tagged by agreement and
 confidence tier rather than by one tool's call. Outputs per-allele agreement statistics,
 concordance and count plots, and SHAP-based explanations of individual predictions.
 
-### Module 4 — TCR reactivity
+### Module 4 - TCR reactivity
 
 Two independent arms, deliberately kept separate:
 
@@ -68,7 +68,7 @@ negatives, but are inconclusive for non-canonical peptides, which lie outside th
 training distributions. The module therefore reports per-arm evidence and does not
 collapse it into a single call. Treat its output as a flag, not a verdict.
 
-### Module 5 — Immunogenicity
+### Module 5 - Immunogenicity
 
 Combines, per peptide:
 
