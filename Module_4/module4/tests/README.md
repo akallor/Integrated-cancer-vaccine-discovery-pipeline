@@ -9,6 +9,19 @@ complexes the structure arm models. Nothing here models a complex the sequence a
 did not rank, unless you hand it `--pairs` directly.
 
 ## Tier 1 — unit, REAL execution (no GPU, no AlphaFold, no PyRosetta)
+- **SEQ_CONCORDANCE** — the deck's cross-tool diagnostics. What is pinned hardest is the
+  ORIENTATION: NetTCR returns a probability (higher = more reactive) and pMTnet a rank
+  (lower = more reactive), and the fixtures are built so the two agree perfectly on TCR1
+  *only once pMTnet's rank is negated*. Drop the sign flip and TCR1's Spearman rho goes
+  from 1.0 to -1.0, so the one mistake that silently inverts every figure in the arm
+  fails loudly. TCR4's 0.8 and both clonotypes' top-2 overlap are pinned too.
+- **CONTROL_DIAGNOSTICS** — asserts that AUC is reported per tool *per control group* on
+  both scales (8 rows: 2 tools x 2 groups x 2 scales), never pooled, and that the n
+  behind each AUC is carried beside it.
+- **PMTNET_SHAP** — with no pMTnet install the step falls back to `--shap_mode demo`; the
+  test asserts the summary says `mode=demo`, so a figure drawn without pMTnet can never
+  be presented as a pMTnet attribution. A second case asserts that asking for
+  `--shap_mode pmtnet` without an install is an error rather than a silent demo.
 - **RESOLVE_MHC** — allele -> MHC sequence off the asset table. Pins the 275 aa
   A\*11:01 sequence, the `hla-a*11:01` -> `A*11:01` normalisation, and that an
   explicit `mhca_seq` column wins. A second case asserts `!workflow.success` on an
@@ -46,6 +59,13 @@ did not rank, unless you hand it `--pairs` directly.
 
 - the `--pairs` route (clonotype x peptide x allele straight in),
 - the `--consolidated` route (sequence arm -> `SELECT_CONTROLS` -> the structure arm),
+- the `--seq_pairs` route, which runs BOTH arms in the deck's order: NetTCR-2.2 and
+  pMTnet, consolidation, concordance, control diagnostics and pMTnet attribution, then
+  selection and the structure arm,
+- the same route without `--controls`, asserting the control panel is absent rather than
+  drawn from a guessed label set,
+- `-entry SEQ` REAL, the sequence arm alone, asserting the structure arm did not run,
+- that `--seq_pairs`, `--consolidated` and `--pairs` are mutually exclusive,
 - `--unbound_refs` plus `--stag_probabilities` (14 tasks rather than 12),
 - `--dry_run` REAL, where `RESOLVE_MHC` and `COLLECT_M4` execute for real,
 - `-entry PLOTS` REAL on an existing evidence table (4 figures with `--groups`),
@@ -66,7 +86,15 @@ install it, and expect to adjust snapshot/assertion syntax rather than behaviour
 
 ## Python the tests need
 
-`pandas`, `numpy`, `matplotlib`, `seaborn`, `biopython`. No TCRmodel2, no AlphaFold
-weights, no PyRosetta, no TCRen potential and no GPU: every process that needs one has a
-`stub:` block, and the two that can do useful work without one (`MODEL_TCRMODEL2` under
-`--dry_run`, `INTERFACE_CONTACTS`) are tested for real.
+`pandas`, `numpy`, `matplotlib`, `seaborn`, `biopython`. The vendored TCRmodel2
+`scripts/` package additionally imports `MDAnalysis`, `anarci` and `absl-py`, but no test
+exercises it — the modelling processes are stubbed. No NetTCR-2.2 or pMTnet checkout, no
+AlphaFold weights, no TCRmodel2 data tree, no PyRosetta, no TCRen potential and no GPU: every process that needs one has a
+`stub:` block, and the steps that can do useful work without one
+(`MODEL_TCRMODEL2` under `--dry_run`, `INTERFACE_CONTACTS`, `SEQ_CONCORDANCE`,
+`CONTROL_DIAGNOSTICS`, `PMTNET_SHAP` in demo mode) are tested for real.
+
+`--dry_run` also reports what the modelling step found: `scripts_pkg=<n> module(s)
+vendored`, `mhc_hmm=present|MISSING` and `data_tree=present|MISSING`. That is the fastest
+way to check whether `--tcrmodel2_scripts` and `--tcrmodel2_data` are wired correctly
+before committing a GPU to a run.

@@ -1,0 +1,62 @@
+// Tier 1 (unit, REAL) + Tier 2 (contract, stub). pMTnet explainability.
+//
+// The real case runs in --shap_mode demo, which is the fallback when no pMTnet install is
+// reachable. The point of pinning it is the honesty contract: a demo run must SAY it was a
+// demo run, in the summary, so a figure produced without pMTnet can never be presented as
+// a pMTnet attribution.
+nextflow_process {
+
+    name "PMTNET_SHAP (pMTnet explainability)"
+    script "../Module_4.nf"
+    process "PMTNET_SHAP"
+
+    test("REAL: with no pMTnet install it falls back to demo mode and records that") {
+        when {
+            params { outdir = "$outputDir"; shap_method = 'alascan'; shap_mode = null }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/seq/shap_pairs.csv")
+                input[1] = file("${projectDir}/assets/NO_PMTNET_REPO")
+                input[2] = file("${projectDir}/assets/NO_PMTNET_LIBRARY")
+                """
+            }
+        }
+        then {
+            assert process.success
+
+            def sm = path(process.out.sm.get(0)).text
+            assert sm.contains('mode=demo')          // never silently passed off as pMTnet
+            assert sm.contains('method=alascan')
+            assert sm.contains('pmtnet_shap.py')
+
+            def files = process.out.out.get(0).collect { it.toString() }
+            def attr = files.find { it.endsWith('pmtnet_attribution.tsv') }
+            assert attr : "no attribution table"
+            def lines = path(attr).readLines()
+            assert lines.size() > 1
+            // one row per perturbed position, so both regions are represented
+            def header = lines[0].split('\t') as List
+            assert header.contains('region')
+            def regions = lines.drop(1).collect { it.split('\t', -1)[header.indexOf('region')] } as Set
+            assert regions.size() >= 2 : "expected CDR3 and peptide positions, got ${regions}"
+            // every pair gets its own figure
+            assert files.any { it.endsWith('.png') }
+        }
+    }
+
+    test("asking for pmtnet mode without an install is an error, not a silent demo") {
+        when {
+            params { outdir = "$outputDir"; shap_mode = 'pmtnet' }
+            process {
+                """
+                input[0] = file("${projectDir}/tests/fixtures/seq/shap_pairs.csv")
+                input[1] = file("${projectDir}/assets/NO_PMTNET_REPO")
+                input[2] = file("${projectDir}/assets/NO_PMTNET_LIBRARY")
+                """
+            }
+        }
+        then {
+            assert !process.success
+        }
+    }
+}

@@ -44,6 +44,92 @@ nextflow_pipeline {
         }
     }
 
+    test("both arms: --seq_pairs runs the sequence arm here, then models what it selected") {
+        options "-stub"
+        when {
+            params {
+                seq_pairs       = "${projectDir}/tests/fixtures/pairs.csv"
+                controls        = "${projectDir}/tests/fixtures/seq/controls_labelled.csv"
+                run_shap        = true
+                ori_db          = "${projectDir}/assets"
+                tp_db           = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+
+            // the deck's order: predictors -> consolidation -> selection -> modelling
+            assert path("$outputDir/sequence/nettcr_predictions.tsv").exists()
+            assert path("$outputDir/sequence/pmtnet_predictions.tsv").exists()
+            assert path("$outputDir/sequence/seq_consolidated.tsv").exists()
+            assert path("$outputDir/samplesheet/pairs.csv").exists()
+            assert path("$outputDir/evidence/module4_structure_evidence.tsv").exists()
+
+            // the sequence arm's own diagnostics
+            assert path("$outputDir/sequence/concordance/concordance_out/fig_concordance_heatmap.png").exists()
+            assert path("$outputDir/sequence/concordance/concordance_out/fig_rank_agreement.png").exists()
+            // --controls is what turns the control panel on
+            assert path("$outputDir/sequence/control_diagnostics/diag_out/control_separation.tsv").exists()
+            // --run_shap adds the pMTnet attribution step
+            assert path("$outputDir/sequence/pmtnet_shap/shap_out/pmtnet_attribution.tsv").exists()
+        }
+    }
+
+    test("without --controls the control panel is absent, not drawn from a guess") {
+        options "-stub"
+        when {
+            params {
+                seq_pairs       = "${projectDir}/tests/fixtures/pairs.csv"
+                ori_db          = "${projectDir}/assets"
+                tp_db           = "${projectDir}/assets"
+                tcren_potential = 'original_tcren'
+                outdir          = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert path("$outputDir/sequence/seq_consolidated.tsv").exists()
+            assert !path("$outputDir/sequence/control_diagnostics").exists()
+            assert !path("$outputDir/sequence/pmtnet_shap").exists()
+        }
+    }
+
+    test("the three input routes are mutually exclusive") {
+        options "-stub"
+        when {
+            params {
+                seq_pairs    = "${projectDir}/tests/fixtures/pairs.csv"
+                consolidated = "${projectDir}/tests/fixtures/seq/seq_consolidated.tsv"
+                ori_db       = "${projectDir}/assets"
+                tp_db        = "${projectDir}/assets"
+                outdir       = "$outputDir"
+            }
+        }
+        then {
+            assert !workflow.success
+        }
+    }
+
+    test("SEQ entry runs the sequence arm alone and stops at its consolidated table") {
+        options "-stub -entry SEQ"
+        when {
+            params {
+                seq_pairs = "${projectDir}/tests/fixtures/pairs.csv"
+                controls  = "${projectDir}/tests/fixtures/seq/controls_labelled.csv"
+                outdir    = "$outputDir"
+            }
+        }
+        then {
+            assert workflow.success
+            assert path("$outputDir/sequence/seq_consolidated.tsv").exists()
+            // the structure arm must not have run
+            assert !path("$outputDir/structures").exists()
+            assert !path("$outputDir/evidence").exists()
+        }
+    }
+
     test("--run_pyrosetta adds the interface-QC arm and its panels") {
         options "-stub"
         when {

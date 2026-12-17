@@ -87,11 +87,45 @@ params.keep_peptides      = null   // comma-separated peptides to model whatever
 params.mhc_table          = null   // allele -> MHC sequence table; default assets/mhc_sequences.tsv
 params.ori_db             = null   // AlphaFold database (pdb_mmcif + params) -- was /home/ubuntu/...
 params.tp_db              = null   // TCRmodel2 TCR-pMHC database
-params.tcrmodel2_scripts  = null   // checkout of the TCRmodel2 `scripts/` package (not vendored)
+// The TCRmodel2 `scripts/` package IS vendored, at bin/scripts/. This param is only an
+// overlay for the parts of that folder that are not .py/.sh and so were not supplied:
+// scripts/mhc_hmm/{classI,classII_alpha,classII_beta}.hmm, which seq_utils.trim_mhc reads.
+params.tcrmodel2_scripts  = null
+// pmhc_templates.py reads data/templates/nr_cls_{I,II}_complexes.txt and
+// data/templates/pdb/*.pmhc.pdb by a path RELATIVE TO THE WORKING DIRECTORY, and
+// parse_tcr_seq.get_seq greps data/databases/pdb_seqres.txt the same way. So the
+// TCRmodel2 data/ tree has to be staged as ./data, which is what this param is for.
+params.tcrmodel2_data     = null
 params.evidence           = null   // for -entry PLOTS: an existing evidence table
 params.stats_glob         = null   // for -entry PLOTS: glob of <id>_statistics.json
 params.stag_logits        = null   // for -entry PLOTS: an existing stag_logit_values_per_tcr.tsv
 params.groups             = null   // id/group/type table for the positive-vs-control panel
+
+// ---- sequence arm (runs FIRST; the structure arm models what it selects) ----
+params.seq_pairs          = null   // clonotype x peptide x allele pairs for NetTCR + pMTnet
+params.run_nettcr         = true
+params.run_pmtnet         = true
+params.nettcr_repo        = null   // NetTCR-2.2 checkout (contains src/predict.py)
+params.nettcr_model_type  = 'pan'
+params.nettcr_extra       = ''
+params.pmtnet_repo        = null   // pMTnet checkout (contains pMTnet.py)
+params.pmtnet_library     = null   // pMTnet -library directory
+params.pmtnet_extra       = ''
+params.cdr12_table        = null   // v_gene,cdr1,cdr2 table for NetTCR's missing loops
+params.min_peptides       = 3      // fewest scored peptides a clonotype needs for a percentile
+params.pct_high           = 75.0
+params.pct_low            = 25.0
+params.controls           = null   // labelled controls -> the diagnostics step runs
+params.run_concordance    = true   // the deck's cross-tool concordance figures
+params.collapse_hla       = 'best' // how to reduce a pair scored under several alleles
+params.expected_hla       = null   // comma-separated; anything else is kept but flagged
+params.diagnostics_scale  = 'both'
+// pMTnet explainability: per-position attribution over CDR3b x peptide
+params.run_shap           = false
+params.shap_pairs         = null   // pairs to explain; defaults to the selected controls
+params.shap_method        = 'alascan'   // or kernelshap (slow)
+params.shap_nsamples      = 2000
+params.shap_mode          = null   // 'pmtnet' when a repo is given, else 'demo'
 
 // -entry SAMPLESHEET
 params.labels             = null   // the clonotype x peptide design
@@ -132,6 +166,12 @@ params.outdir             = 'results_module4'
 params.dry_run            = false  // resolve + validate every triple, call no external tool
 
 // script names (params so they can be corrected without touching processes)
+params.nettcr_script       = 'm4_nettcr_predict.py'
+params.pmtnet_script       = 'm4_pmtnet_predict.py'
+params.consolidate_script  = 'm4_consolidate_seq.py'
+params.concordance_script  = 'm4_concordance.py'
+params.diagnostics_script  = 'm4_control_diagnostics.py'
+params.pmtnet_shap_script  = 'pmtnet_shap.py'
 params.samplesheet_script  = 'm4_build_samplesheet.py'
 params.stitchr_script      = 'm4_stitchr_fill.py'
 params.resolve_mhc_script  = 'm4_resolve_mhc.py'
@@ -180,6 +220,275 @@ def metaOf(row) {
 }
 
 // ============================================================================ processes
+
+// ---------------------------------------------------------------- sequence arm
+// The deck (slides 11 and 18) runs this arm FIRST and selects the complexes the
+// structure arm models from it. NetTCR-2.2 and pMTnet are independent of each other,
+// so Nextflow runs them in parallel and CONSOLIDATE_SEQ joins them.
+
+process PREDICT_NETTCR {
+    tag "nettcr"
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: 'nettcr_predictions.tsv'
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: '*.summary'
+    input:
+    path pairs
+    path repo,  stageAs: 'nettcr_repo'
+    path cdr12, stageAs: 'cdr12_table'
+    output:
+    path "nettcr_predictions.tsv", emit: predictions
+    path "nettcr.summary",         emit: sm
+    shell:
+    '''
+    set -euo pipefail
+    REPO="";  [ -d "!{repo}" ]  && REPO="--repo $(readlink -f "!{repo}")"
+    CDR12=""; [ -s "!{cdr12}" ] && CDR12="--cdr12-table !{cdr12}"
+    python3 "$(command -v !{params.nettcr_script})" \
+        --pairs "!{pairs}" \
+        --out nettcr_predictions.tsv \
+        --summary nettcr.summary \
+        --model-type "!{params.nettcr_model_type}" \
+        $REPO $CDR12 --extra "!{params.nettcr_extra}"
+    '''
+    stub:
+    """
+    printf 'tcr_id\\tpeptide\\tallele\\tcdr3a\\tcdr3b\\tnettcr_score\\n' > nettcr_predictions.tsv
+    printf 'TCR1\\tMTFPATWTGAK\\tA*11:01\\tCAGEDSGAGSYQLTF\\tCASSPPSTDTQYF\\t0.8120\\n' >> nettcr_predictions.tsv
+    printf 'TCR1\\tHLLQVGLRWQR\\tA*11:01\\tCAGEDSGAGSYQLTF\\tCASSPPSTDTQYF\\t0.1340\\n' >> nettcr_predictions.tsv
+    printf 'TCR1\\tGILGFVFTL\\tA*02:01\\tCAGEDSGAGSYQLTF\\tCASSPPSTDTQYF\\t0.4410\\n' >> nettcr_predictions.tsv
+    echo "NetTCR-2.2 [script=${params.nettcr_script}]: 3 rows" > nettcr.summary
+    """
+}
+
+process PREDICT_PMTNET {
+    tag "pmtnet"
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: 'pmtnet_predictions.tsv'
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: '*.summary'
+    input:
+    path pairs
+    path repo, stageAs: 'pmtnet_repo'
+    path lib,  stageAs: 'pmtnet_library'
+    output:
+    path "pmtnet_predictions.tsv", emit: predictions
+    path "pmtnet.summary",         emit: sm
+    shell:
+    '''
+    set -euo pipefail
+    REPO=""; [ -d "!{repo}" ] && REPO="--repo $(readlink -f "!{repo}")"
+    LIB="";  [ -d "!{lib}" ]  && LIB="--library $(readlink -f "!{lib}")"
+    python3 "$(command -v !{params.pmtnet_script})" \
+        --pairs "!{pairs}" \
+        --out pmtnet_predictions.tsv \
+        --summary pmtnet.summary \
+        $REPO $LIB --extra "!{params.pmtnet_extra}"
+    '''
+    stub:
+    """
+    printf 'tcr_id\\tpeptide\\tallele\\tcdr3b\\tpmtnet_rank\\tpmtnet_score\\n' > pmtnet_predictions.tsv
+    printf 'TCR1\\tMTFPATWTGAK\\tA*11:01\\tCASSPPSTDTQYF\\t0.0210\\t-0.0210\\n' >> pmtnet_predictions.tsv
+    printf 'TCR1\\tHLLQVGLRWQR\\tA*11:01\\tCASSPPSTDTQYF\\t0.7740\\t-0.7740\\n' >> pmtnet_predictions.tsv
+    printf 'TCR1\\tGILGFVFTL\\tA*02:01\\tCASSPPSTDTQYF\\t0.3050\\t-0.3050\\n' >> pmtnet_predictions.tsv
+    echo "pMTnet [script=${params.pmtnet_script}]: 3 rows" > pmtnet.summary
+    """
+}
+
+process CONSOLIDATE_SEQ {
+    tag "consolidate"
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: 'seq_consolidated.tsv'
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: '*.summary'
+    input:
+    path nettcr, stageAs: 'nettcr_in/*'
+    path pmtnet, stageAs: 'pmtnet_in/*'
+    path controls, stageAs: 'controls_in'
+    output:
+    path "seq_consolidated.tsv", emit: consolidated
+    path "consolidate.summary",  emit: sm
+    shell:
+    '''
+    set -euo pipefail
+    NT=""; ls nettcr_in/* >/dev/null 2>&1 && NT="--nettcr $(ls nettcr_in/*)"
+    PM=""; ls pmtnet_in/* >/dev/null 2>&1 && PM="--pmtnet $(ls pmtnet_in/*)"
+    CT=""; [ -s "!{controls}" ] && CT="--controls !{controls}"
+    python3 "$(command -v !{params.consolidate_script})" \
+        $NT $PM $CT \
+        --out seq_consolidated.tsv \
+        --summary consolidate.summary \
+        --min-peptides !{params.min_peptides} \
+        --high !{params.pct_high} --low !{params.pct_low}
+    '''
+    stub:
+    """
+    printf 'pair_id\\ttcr_id\\tpeptide\\tallele\\tnettcr_score\\tnettcr_percentile\\tpmtnet_rank\\tpmtnet_score\\tpmtnet_percentile\\tseq_percentile_mean\\tseq_percentile_delta\\tseq_call\\tseq_percentile_reliable\\n' > seq_consolidated.tsv
+    printf 'TCR1|MTFPATWTGAK\\tTCR1\\tMTFPATWTGAK\\tA*11:01\\t0.8120\\t100.0\\t0.0210\\t-0.0210\\t100.0\\t100.0\\t0.0\\tboth_high\\t1\\n' >> seq_consolidated.tsv
+    printf 'TCR1|GILGFVFTL\\tTCR1\\tGILGFVFTL\\tA*02:01\\t0.4410\\t66.7\\t0.3050\\t-0.3050\\t66.7\\t66.7\\t0.0\\tmiddle\\t1\\n' >> seq_consolidated.tsv
+    printf 'TCR1|HLLQVGLRWQR\\tTCR1\\tHLLQVGLRWQR\\tA*11:01\\t0.1340\\t33.3\\t0.7740\\t-0.7740\\t33.3\\t33.3\\t0.0\\tboth_low\\t1\\n' >> seq_consolidated.tsv
+    echo "Consolidation [script=${params.consolidate_script}]: 3 rows" > consolidate.summary
+    """
+}
+
+process SEQ_CONCORDANCE {
+    tag "concordance"
+    publishDir "${params.outdir}/sequence/concordance", mode: 'copy', pattern: 'concordance_out/*'
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: '*.summary'
+    input:
+    path nettcr, stageAs: 'nettcr_in/*'
+    path pmtnet, stageAs: 'pmtnet_in/*'
+    output:
+    path "concordance_out/*",      emit: out
+    path "concordance.summary",    emit: sm
+    shell:
+    '''
+    set -euo pipefail
+    # one table per tool: the concordance script takes a single file each, so if the arm
+    # produced several shards they are concatenated header-aware before the join
+    python3 - nettcr_in pmtnet_in <<'PY'
+import sys, os, glob
+for d, out in zip(sys.argv[1:3], ("nettcr_all.tsv", "pmtnet_all.tsv")):
+    files = sorted(glob.glob(os.path.join(d, "*")))
+    head, body = None, []
+    for f in files:
+        with open(f) as fh:
+            lines = fh.read().splitlines()
+        if not lines:
+            continue
+        if head is None:
+            head = lines[0]
+        body += lines[1:]
+    with open(out, "w") as fh:
+        fh.write("\\n".join([head or ""] + body) + "\\n")
+PY
+    EXP=""
+    if [ -n "!{params.expected_hla ?: ''}" ]; then
+        EXP="--expected-hla $(printf '%s' "!{params.expected_hla ?: ''}" | tr ',' ' ')"
+    fi
+    python3 "$(command -v !{params.concordance_script})" \
+        --nettcr nettcr_all.tsv \
+        --pmtnet pmtnet_all.tsv \
+        --outdir concordance_out \
+        --collapse-hla "!{params.collapse_hla}" \
+        --min-peptides !{params.min_peptides} \
+        --summary concordance.summary \
+        $EXP
+    '''
+    stub:
+    """
+    mkdir -p concordance_out
+    printf 'pair_id\\ttcr_id\\tpeptide\\tnettcr_score\\tpmtnet_score\\tnettcr_percentile\\tpmtnet_percentile\\tpercentile_mean\\tpercentile_delta\\n' > concordance_out/concordance.tsv
+    printf 'TCR1|MTFPATWTGAK\\tTCR1\\tMTFPATWTGAK\\t0.8120\\t-0.0210\\t100.0\\t100.0\\t100.0\\t0.0\\n' >> concordance_out/concordance.tsv
+    printf 'tcr_id\\tn_peptides\\tn_scored_by_both\\tspearman_rho\\ttop2_overlap\\tmedian_percentile_delta\\tpercentile_reliable\\n' > concordance_out/concordance_summary.tsv
+    printf 'TCR1\\t3\\t3\\t1.0\\t1.0\\t0.0\\tTrue\\n' >> concordance_out/concordance_summary.tsv
+    for f in fig_nettcr_ranking fig_pmtnet_ranking fig_concordance_heatmap fig_rank_agreement; do
+      printf '\\211PNG\\r\\n\\032\\n' > concordance_out/\${f}.png
+    done
+    echo "Concordance [script=${params.concordance_script}]: 1 rows" > concordance.summary
+    """
+}
+
+process CONTROL_DIAGNOSTICS {
+    tag "control diagnostics"
+    publishDir "${params.outdir}/sequence/control_diagnostics", mode: 'copy', pattern: 'diag_out/*'
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: '*.summary'
+    input:
+    path nettcr, stageAs: 'nettcr_in/*'
+    path pmtnet, stageAs: 'pmtnet_in/*'
+    path controls
+    output:
+    path "diag_out/*",                  emit: out
+    path "control_diagnostics.summary", emit: sm
+    shell:
+    '''
+    set -euo pipefail
+    python3 - nettcr_in pmtnet_in <<'PY'
+import sys, os, glob
+for d, out in zip(sys.argv[1:3], ("nettcr_all.tsv", "pmtnet_all.tsv")):
+    files = sorted(glob.glob(os.path.join(d, "*")))
+    head, body = None, []
+    for f in files:
+        with open(f) as fh:
+            lines = fh.read().splitlines()
+        if not lines:
+            continue
+        if head is None:
+            head = lines[0]
+        body += lines[1:]
+    with open(out, "w") as fh:
+        fh.write("\\n".join([head or ""] + body) + "\\n")
+PY
+    python3 "$(command -v !{params.diagnostics_script})" \
+        --nettcr nettcr_all.tsv \
+        --pmtnet pmtnet_all.tsv \
+        --controls "!{controls}" \
+        --outdir diag_out \
+        --scale "!{params.diagnostics_scale}" \
+        --min-peptides !{params.min_peptides} \
+        --summary control_diagnostics.summary
+    '''
+    stub:
+    """
+    mkdir -p diag_out
+    printf 'tool\\ttcr_id\\tpeptide\\tscore\\tpercentile\\ttruth\\tcontrol_group\\n' > diag_out/control_diagnostics.tsv
+    printf 'nettcr\\tTCR1\\tMTFPATWTGAK\\t0.8120\\t100.0\\tpositive\\tnon-canonical\\n' >> diag_out/control_diagnostics.tsv
+    printf 'scale\\ttool\\tcontrol_group\\tn_pos\\tn_neg\\tmedian_pos\\tmedian_neg\\tauc\\n' > diag_out/control_separation.tsv
+    printf 'raw\\tnettcr\\tnon-canonical\\t1\\t1\\t0.8120\\t0.1340\\t1.0\\n' >> diag_out/control_separation.tsv
+    for f in fig_controls_raw fig_controls_percentile fig_control_separation; do
+      printf '\\211PNG\\r\\n\\032\\n' > diag_out/\${f}.png
+    done
+    echo "Control diagnostics [script=${params.diagnostics_script}]: 1 rows" > control_diagnostics.summary
+    """
+}
+
+process PMTNET_SHAP {
+    tag "pmtnet explainability"
+    publishDir "${params.outdir}/sequence/pmtnet_shap", mode: 'copy', pattern: 'shap_out/*'
+    publishDir "${params.outdir}/sequence", mode: 'copy', pattern: '*.summary'
+    input:
+    path pairs
+    path repo, stageAs: 'pmtnet_repo'
+    path lib,  stageAs: 'pmtnet_library'
+    output:
+    path "shap_out/*",          emit: out
+    path "pmtnet_shap.summary", emit: sm
+    shell:
+    '''
+    set -euo pipefail
+    # --mode pmtnet calls the real model once per perturbed pair, which needs the repo AND
+    # the library; without both, --mode demo runs the same plumbing on a transparent
+    # stand-in so the step is reproducible rather than silently absent. The mode used is
+    # written into the summary, so a demo run can never be mistaken for a pMTnet run.
+    MODE="!{params.shap_mode ?: ''}"
+    if [ -z "${MODE}" ]; then
+        if [ -d "!{repo}" ] && [ -d "!{lib}" ]; then MODE=pmtnet; else MODE=demo; fi
+    fi
+    if [ "${MODE}" = "pmtnet" ] && { [ ! -d "!{repo}" ] || [ ! -d "!{lib}" ]; }; then
+        echo "--shap_mode pmtnet needs both --pmtnet_repo and --pmtnet_library" >&2
+        exit 1
+    fi
+    if [ "${MODE}" = "pmtnet" ]; then
+        R=$(readlink -f "!{repo}"); L=$(readlink -f "!{lib}")
+        python3 "$(command -v !{params.pmtnet_shap_script})" \
+            --pairs "!{pairs}" --mode pmtnet --method "!{params.shap_method}" \
+            --nsamples !{params.shap_nsamples} --split-regions \
+            --pmtnet-cmd "python3 ${R}/pMTnet.py -input {input} -library ${L} -output {outdir} -output_log {outdir}/pmtnet.log" \
+            --pmtnet-out prediction.csv --rank-col Rank \
+            --outdir shap_out
+    else
+        python3 "$(command -v !{params.pmtnet_shap_script})" \
+            --pairs "!{pairs}" --mode demo --method "!{params.shap_method}" \
+            --nsamples !{params.shap_nsamples} --split-regions \
+            --outdir shap_out
+    fi
+    NR=$(( $(wc -l < shap_out/pmtnet_attribution.tsv) - 1 ))
+    echo "pMTnet explainability [script=!{params.pmtnet_shap_script}]: ${NR} attribution row(s), mode=${MODE}, method=!{params.shap_method}" \
+        | tee pmtnet_shap.summary
+    '''
+    stub:
+    """
+    mkdir -p shap_out
+    printf 'cdr3b\\tpeptide\\thla\\tregion\\tposition\\tresidue\\tattribution\\n' > shap_out/pmtnet_attribution.tsv
+    printf 'CASSPPSTDTQYF\\tMTFPATWTGAK\\tA*11:01\\tCDR3b\\t1\\tC\\t0.1240\\n' >> shap_out/pmtnet_attribution.tsv
+    printf '\\211PNG\\r\\n\\032\\n' > shap_out/CASSPPSTDTQYF__MTFPATWTGAK__A1101.png
+    echo "pMTnet explainability [script=${params.pmtnet_shap_script}]: 1 attribution row(s), mode=demo, method=${params.shap_method}" > pmtnet_shap.summary
+    """
+}
 
 process BUILD_SAMPLESHEET {
     tag "samplesheet"
@@ -277,6 +586,7 @@ process MODEL_TCRMODEL2 {
     path ori_db, stageAs: 'ori_db'
     path tp_db,  stageAs: 'tp_db'
     path tcrmodel2_scripts, stageAs: 'tcrmodel2_scripts'
+    path tcrmodel2_data,    stageAs: 'tcrmodel2_data'
     output:
     tuple val(meta), path("${meta.id}/ranked_0.pdb"),         emit: top
     tuple val(meta), path("${meta.id}/ranked_*.pdb"),         emit: models
@@ -287,11 +597,29 @@ process MODEL_TCRMODEL2 {
     shell:
     '''
     set -euo pipefail
-    # the TCRmodel2 `scripts/` package is imported by the driver and is NOT vendored here
-    # a real checkout is a directory; the NO_TCRMODEL2_SCRIPTS sentinel is an empty file
+    # The driver does `from scripts import parse_tcr_seq, pdb_utils, pmhc_templates,
+    # seq_utils, tcr_utils`, and those five modules ARE vendored at bin/scripts/. Python
+    # puts the script's own directory on sys.path, so running bin/run_tcrmodel2.py makes
+    # bin/scripts importable with no PYTHONPATH at all. The copy below is only so that
+    # anything else resolving `scripts/` relative to the working directory -- notably
+    # seq_utils.trim_mhc, which opens "./scripts/mhc_hmm/classI.hmm" -- finds it too.
+    BINDIR=$(dirname "$(command -v !{params.tcrmodel2_script})")
+    mkdir -p scripts
+    cp -R "${BINDIR}/scripts/." scripts/ 2>/dev/null || true
+    # --tcrmodel2_scripts overlays whatever the vendored copy lacks: the mhc_hmm/ profiles
+    # are binary HMMs and were not part of the supplied .py/.sh set, so trimming an
+    # over-long MHC sequence still needs them. Existing files are NOT overwritten.
     if [ -d "!{tcrmodel2_scripts}" ]; then
-        export PYTHONPATH="$(readlink -f "!{tcrmodel2_scripts}"):${PYTHONPATH:-}"
+        cp -R -n "!{tcrmodel2_scripts}/." scripts/ 2>/dev/null || true
     fi
+    # pmhc_templates.py and parse_tcr_seq.py read data/templates and data/databases by a
+    # path relative to the working directory, so the TCRmodel2 data tree is linked in as
+    # ./data rather than passed as a flag -- those paths are not parameterised upstream.
+    if [ -d "!{tcrmodel2_data}" ]; then
+        ln -sfn "$(readlink -f "!{tcrmodel2_data}")" data
+    fi
+    # run_alphafold_tcrmodel2.3.py is invoked by bare relative name from the driver
+    ln -sfn "${BINDIR}/run_alphafold_tcrmodel2.3.py" run_alphafold_tcrmodel2.3.py
     export TF_FORCE_GPU_ALLOW_GROWTH=true   # as run_tcrmodel.sh set it
 
     MHCB=""; [ -n "!{meta.mhcb_seq}" ] && MHCB="--mhcb_seq=!{meta.mhcb_seq}"
@@ -313,6 +641,9 @@ process MODEL_TCRMODEL2 {
           echo "tcra_len=${TCRA_LEN} tcrb_len=${TCRB_LEN} mhca_len=${MHCA_LEN}"
           echo "cdr3a=!{meta.cdr3a} cdr3b=!{meta.cdr3b}"
           echo "script=!{params.tcrmodel2_script}"
+          echo "scripts_pkg=$(ls scripts/*.py 2>/dev/null | wc -l) module(s) vendored"
+          echo "mhc_hmm=$([ -d scripts/mhc_hmm ] && echo present || echo MISSING)"
+          echo "data_tree=$([ -d data/templates ] && echo present || echo MISSING)"
         } > "!{meta.id}/dry_run.txt"
         # class I peptides must be 8-15 aa and class II exactly 11; the driver exits on
         # a violation, so a dry run is the cheap place to find it
@@ -389,15 +720,25 @@ process MODEL_UB_PMHC {
     path ori_db, stageAs: 'ori_db'
     path tp_db,  stageAs: 'tp_db'
     path tcrmodel2_scripts, stageAs: 'tcrmodel2_scripts'
+    path tcrmodel2_data,    stageAs: 'tcrmodel2_data'
     output:
     tuple val(meta), path("ub_pmhc_${meta.id}"), emit: structures
     path "${meta.id}_ub_pmhc.summary",            emit: sm
     shell:
     '''
     set -euo pipefail
+    # the vendored TCRmodel2 scripts/ package, the mhc_hmm overlay and the data tree:
+    # see MODEL_TCRMODEL2 for why each is staged this way
+    BINDIR=$(dirname "$(command -v !{params.tcrmodel2_ub_pmhc_script})")
+    mkdir -p scripts
+    cp -R "${BINDIR}/scripts/." scripts/ 2>/dev/null || true
     if [ -d "!{tcrmodel2_scripts}" ]; then
-        export PYTHONPATH="$(readlink -f "!{tcrmodel2_scripts}"):${PYTHONPATH:-}"
+        cp -R -n "!{tcrmodel2_scripts}/." scripts/ 2>/dev/null || true
     fi
+    if [ -d "!{tcrmodel2_data}" ]; then
+        ln -sfn "$(readlink -f "!{tcrmodel2_data}")" data
+    fi
+    ln -sfn "${BINDIR}/run_alphafold_tcrmodel2.3.py" run_alphafold_tcrmodel2.3.py
     export TF_FORCE_GPU_ALLOW_GROWTH=true
     MHCB=""; [ -n "!{meta.mhcb_seq}" ] && MHCB="--mhcb_seq=!{meta.mhcb_seq}"
     python3 "$(command -v !{params.tcrmodel2_ub_pmhc_script})" \
@@ -428,15 +769,25 @@ process MODEL_UB_TCR {
     path ori_db, stageAs: 'ori_db'
     path tp_db,  stageAs: 'tp_db'
     path tcrmodel2_scripts, stageAs: 'tcrmodel2_scripts'
+    path tcrmodel2_data,    stageAs: 'tcrmodel2_data'
     output:
     tuple val(meta), path("ub_tcr_${meta.id}"), emit: structures
     path "${meta.id}_ub_tcr.summary",            emit: sm
     shell:
     '''
     set -euo pipefail
+    # the vendored TCRmodel2 scripts/ package, the mhc_hmm overlay and the data tree:
+    # see MODEL_TCRMODEL2 for why each is staged this way
+    BINDIR=$(dirname "$(command -v !{params.tcrmodel2_ub_tcr_script})")
+    mkdir -p scripts
+    cp -R "${BINDIR}/scripts/." scripts/ 2>/dev/null || true
     if [ -d "!{tcrmodel2_scripts}" ]; then
-        export PYTHONPATH="$(readlink -f "!{tcrmodel2_scripts}"):${PYTHONPATH:-}"
+        cp -R -n "!{tcrmodel2_scripts}/." scripts/ 2>/dev/null || true
     fi
+    if [ -d "!{tcrmodel2_data}" ]; then
+        ln -sfn "$(readlink -f "!{tcrmodel2_data}")" data
+    fi
+    ln -sfn "${BINDIR}/run_alphafold_tcrmodel2.3.py" run_alphafold_tcrmodel2.3.py
     export TF_FORCE_GPU_ALLOW_GROWTH=true
     python3 "$(command -v !{params.tcrmodel2_ub_tcr_script})" \
         --job_id="ub_tcr_!{meta.id}" --output_dir=. \
@@ -797,6 +1148,59 @@ process INTERFACE_PLOTS {
 // ============================================================================ sub-workflows
 
 // the prep arm: samplesheet -> (stitchr) -> MHC resolution -> one row per triple
+// the sequence arm: NetTCR-2.2 and pMTnet in parallel, consolidated onto one
+// within-clonotype percentile scale, with the deck's diagnostics beside it
+workflow SEQUENCE_ARM {
+    take:
+    seq_pairs
+    controls
+    main:
+    no_repo = Channel.value(file("${projectDir}/assets/NO_NETTCR_REPO"))
+    no_cdr12 = params.cdr12_table ? Channel.value(file(params.cdr12_table, checkIfExists: true))
+                                  : Channel.value(file("${projectDir}/assets/NO_CDR12"))
+    pm_repo = params.pmtnet_repo ? Channel.value(file(params.pmtnet_repo, checkIfExists: true))
+                                 : Channel.value(file("${projectDir}/assets/NO_PMTNET_REPO"))
+    pm_lib  = params.pmtnet_library ? Channel.value(file(params.pmtnet_library, checkIfExists: true))
+                                    : Channel.value(file("${projectDir}/assets/NO_PMTNET_LIBRARY"))
+    nt_repo = params.nettcr_repo ? Channel.value(file(params.nettcr_repo, checkIfExists: true))
+                                 : no_repo
+
+    nt_ch = Channel.empty(); nt_sm = Channel.empty()
+    if (params.run_nettcr) {
+        nt    = PREDICT_NETTCR(seq_pairs, nt_repo, no_cdr12)
+        nt_ch = nt.predictions
+        nt_sm = nt.sm
+    }
+    pm_ch = Channel.empty(); pm_sm = Channel.empty()
+    if (params.run_pmtnet) {
+        pm    = PREDICT_PMTNET(seq_pairs, pm_repo, pm_lib)
+        pm_ch = pm.predictions
+        pm_sm = pm.sm
+    }
+
+    nt_coll = nt_ch.collect().ifEmpty([])
+    pm_coll = pm_ch.collect().ifEmpty([])
+
+    cons = CONSOLIDATE_SEQ(nt_coll, pm_coll, controls)
+
+    // concordance needs BOTH tools: a cross-tool figure with one tool is not a figure
+    conc_sm = Channel.empty()
+    if (params.run_concordance && params.run_nettcr && params.run_pmtnet) {
+        conc_sm = SEQ_CONCORDANCE(nt_coll, pm_coll).sm
+    }
+    diag_sm = Channel.empty()
+    if (params.controls && params.run_nettcr && params.run_pmtnet) {
+        diag_sm = CONTROL_DIAGNOSTICS(nt_coll, pm_coll, controls).sm
+    }
+
+    emit:
+    consolidated = cons.consolidated
+    nettcr  = nt_coll
+    pmtnet  = pm_coll
+    sm      = nt_sm.mix(pm_sm).mix(cons.sm)
+    diag_sm = conc_sm.mix(diag_sm)
+}
+
 workflow PREPARE_PAIRS {
     take:
     pairs_file
@@ -820,13 +1224,14 @@ workflow STRUCTURE_ARM {
     ori_db
     tp_db
     tcrmodel2_scripts
+    tcrmodel2_data
     pairs
     main:
-    model = MODEL_TCRMODEL2(triples, ori_db, tp_db, tcrmodel2_scripts)
+    model = MODEL_TCRMODEL2(triples, ori_db, tp_db, tcrmodel2_scripts, tcrmodel2_data)
 
     if (params.unbound_refs) {
-        MODEL_UB_PMHC(triples, ori_db, tp_db, tcrmodel2_scripts)
-        MODEL_UB_TCR(triples, ori_db, tp_db, tcrmodel2_scripts)
+        MODEL_UB_PMHC(triples, ori_db, tp_db, tcrmodel2_scripts, tcrmodel2_data)
+        MODEL_UB_TCR(triples, ori_db, tp_db, tcrmodel2_scripts, tcrmodel2_data)
     }
 
     // --dry_run resolves and records every triple but calls no external tool, so the
@@ -927,6 +1332,27 @@ workflow PLOTS {
     PLOT_ARM(Channel.fromPath(params.evidence, checkIfExists: true), st, sg)
 }
 
+// run the sequence arm alone and stop at its consolidated table
+workflow SEQ {
+    if (!params.seq_pairs) {
+        error "-entry SEQ needs --seq_pairs <csv> (clonotype x peptide x allele pairs to score)"
+    }
+    ctl = params.controls ? file(params.controls, checkIfExists: true)
+                          : file("${projectDir}/assets/NO_CONTROLS")
+    sq = SEQUENCE_ARM(Channel.value(file(params.seq_pairs, checkIfExists: true)),
+                      Channel.value(ctl))
+    if (params.run_shap) {
+        pm_repo = params.pmtnet_repo ? file(params.pmtnet_repo, checkIfExists: true)
+                                     : file("${projectDir}/assets/NO_PMTNET_REPO")
+        pm_lib  = params.pmtnet_library ? file(params.pmtnet_library, checkIfExists: true)
+                                        : file("${projectDir}/assets/NO_PMTNET_LIBRARY")
+        shp = params.shap_pairs ? Channel.value(file(params.shap_pairs, checkIfExists: true))
+                                : sq.consolidated
+        PMTNET_SHAP(shp, Channel.value(pm_repo), Channel.value(pm_lib))
+    }
+    sq.consolidated.subscribe { println "  Sequence arm -> ${params.outdir}/sequence/seq_consolidated.tsv" }
+}
+
 // build a samplesheet from the clonotype x peptide design, then stop
 workflow SAMPLESHEET {
     if (!params.labels) { error "-entry SAMPLESHEET needs --labels <design csv> (the clonotype x peptide pairs)" }
@@ -943,16 +1369,21 @@ workflow {
     // The structure arm models the controls the SEQUENCE arm selected: give it the sequence
     // arm's consolidated table (--consolidated) and SELECT_CONTROLS picks the top/bottom N per
     // clonotype, or give it an explicit samplesheet (--pairs) and skip the selection.
-    if (!params.consolidated && !params.pairs) {
-        error "Give --consolidated <seq_consolidated.tsv> (m4_consolidate_seq.py's output; the\n" +
-              "  structure arm then models the top ${params.n_positive} / bottom ${params.n_negative} pairs per clonotype,\n" +
-              "  as the module is specified) or --pairs <samplesheet csv> to model an explicit set.\n" +
+    def routes = [params.seq_pairs, params.consolidated, params.pairs].count { it }
+    if (routes > 1) {
+        error "--seq_pairs, --consolidated and --pairs are three ways into the same DAG and are\n" +
+              "  mutually exclusive: run the sequence arm here (--seq_pairs), start from a\n" +
+              "  sequence-arm table it already produced (--consolidated), or name the complexes\n" +
+              "  to model yourself (--pairs). Pick one."
+    }
+    if (routes == 0) {
+        error "Give --seq_pairs <csv> to run BOTH arms (the deck's order: the sequence arm scores\n" +
+              "  every clonotype x peptide pair, then the structure arm models the top\n" +
+              "  ${params.n_positive} / bottom ${params.n_negative} per clonotype), or --consolidated <seq_consolidated.tsv> to start\n" +
+              "  from a sequence-arm table you already have, or --pairs <samplesheet csv> to model\n" +
+              "  an explicit set.\n" +
               "  A samplesheet can also be built from a clonotype x peptide design with:\n" +
               "      -entry SAMPLESHEET --labels labels.csv"
-    }
-    if (params.consolidated && params.pairs) {
-        error "--consolidated and --pairs are mutually exclusive: either select the controls from\n" +
-              "  the sequence arm or name them yourself, not both"
     }
     if (!params.dry_run) {
         if (!params.ori_db) {
@@ -981,6 +1412,8 @@ workflow {
     def tpDb  = params.tp_db  ? file(params.tp_db, checkIfExists: true)  : file("${projectDir}/assets/NO_TP_DB")
     def t2s   = params.tcrmodel2_scripts ? file(params.tcrmodel2_scripts, checkIfExists: true)
                                          : file("${projectDir}/assets/NO_TCRMODEL2_SCRIPTS")
+    def t2d   = params.tcrmodel2_data ? file(params.tcrmodel2_data, checkIfExists: true)
+                                      : file("${projectDir}/assets/NO_TCRMODEL2_DATA")
 
     def stagMode = params.stag_score_script ? "scored (${params.stag_score_script})"
                  : (params.stag_probabilities ? "probabilities supplied" : 'skipped (no scorer supplied)')
@@ -988,11 +1421,13 @@ workflow {
     println """
     ===========================================================================
      Module_4  |  TCR reactivity -- STRUCTURE AND ENERGETICS ARM
-     input      : ${params.consolidated ? "sequence arm: ${params.consolidated} (top ${params.n_positive} / bottom ${params.n_negative} per clonotype)" : "samplesheet: ${params.pairs}"}
+     input      : ${params.seq_pairs ? "sequence arm runs here on ${params.seq_pairs}, then top ${params.n_positive} / bottom ${params.n_negative} per clonotype" : (params.consolidated ? "sequence-arm table: ${params.consolidated} (top ${params.n_positive} / bottom ${params.n_negative} per clonotype)" : "samplesheet: ${params.pairs}")}
+     seq arm    : ${params.seq_pairs ? "NetTCR-2.2 ${params.run_nettcr ? 'on' : 'off'}, pMTnet ${params.run_pmtnet ? 'on' : 'off'}, SHAP ${params.run_shap ? params.shap_method : 'off'}, controls ${params.controls ?: 'none'}" : 'not run here'}
      mhc table  : ${mhcTable}
      ori_db     : ${params.ori_db ?: '(dry run)'}
      tp_db      : ${params.tp_db ?: '(dry run)'}
-     tcrmodel2  : ${params.tcrmodel2_scripts ?: 'NOT SUPPLIED -- the scripts/ package is not vendored'}
+     tcrmodel2  : scripts/ vendored at bin/scripts${params.tcrmodel2_scripts ? " + overlay ${params.tcrmodel2_scripts}" : ' (no mhc_hmm overlay given)'}
+     tcrmodel2 data: ${params.tcrmodel2_data ?: 'NOT SUPPLIED -- templates and pdb_seqres are external'}
      stitchr    : ${params.run_stitchr ? 'yes' : 'no'}
      unbound    : ${params.unbound_refs ? 'pMHC + TCR reference models' : 'no'}
      TCRen      : ${params.run_tcren ? "yes, potential=${params.tcren_potential ?: '(dry run)'}" : 'skipped'}
@@ -1009,7 +1444,27 @@ workflow {
     int total = 4 + (params.run_plots ? 1 : 0)
 
     sel_sm = Channel.empty()
-    if (params.consolidated) {
+    seq_sm = Channel.empty()
+    if (params.seq_pairs) {
+        // the deck's order: score every pair, consolidate, then select what to model
+        ctl = params.controls ? file(params.controls, checkIfExists: true)
+                              : file("${projectDir}/assets/NO_CONTROLS")
+        sq  = SEQUENCE_ARM(Channel.value(file(params.seq_pairs, checkIfExists: true)),
+                           Channel.value(ctl))
+        seq_sm     = sq.sm.mix(sq.diag_sm)
+        sel        = SELECT_CONTROLS(sq.consolidated)
+        pairs_file = sel.pairs
+        sel_sm     = sel.sm
+        if (params.run_shap) {
+            pm_repo = params.pmtnet_repo ? file(params.pmtnet_repo, checkIfExists: true)
+                                         : file("${projectDir}/assets/NO_PMTNET_REPO")
+            pm_lib  = params.pmtnet_library ? file(params.pmtnet_library, checkIfExists: true)
+                                            : file("${projectDir}/assets/NO_PMTNET_LIBRARY")
+            shp = params.shap_pairs ? Channel.value(file(params.shap_pairs, checkIfExists: true))
+                                    : sel.pairs
+            seq_sm = seq_sm.mix(PMTNET_SHAP(shp, Channel.value(pm_repo), Channel.value(pm_lib)).sm)
+        }
+    } else if (params.consolidated) {
         sel        = SELECT_CONTROLS(file(params.consolidated, checkIfExists: true))
         pairs_file = sel.pairs
         sel_sm     = sel.sm
@@ -1018,12 +1473,12 @@ workflow {
     }
 
     prep = PREPARE_PAIRS(pairs_file, mhcTable)
-    sel_sm.mix(prep.sm).collect().subscribe {
+    seq_sm.mix(sel_sm).mix(prep.sm).collect().subscribe {
         stageBar(1, total, 'Selecting controls and resolving clonotype x peptide x allele triples',
                  params.consolidated ? 'selected from the sequence arm' : 'samplesheet resolved')
     }
 
-    arm = STRUCTURE_ARM(prep.triples, oriDb, tpDb, t2s, prep.pairs)
+    arm = STRUCTURE_ARM(prep.triples, oriDb, tpDb, t2s, t2d, prep.pairs)
     arm.model_sm.collect().subscribe   { l -> stageBar(2, total, 'Modelling TCR-pMHC complexes (TCRmodel2)', "${l.size()} complex/complexes") }
     arm.score_sm.collect().subscribe   { l -> stageBar(3, total, 'Scoring interfaces (energetics, contacts, STAG)', "${l.size()} scoring job(s)") }
     arm.collect_sm.collect().subscribe { stageBar(4, total, 'Collecting structure-arm evidence', 'module4_structure_evidence.tsv') }
