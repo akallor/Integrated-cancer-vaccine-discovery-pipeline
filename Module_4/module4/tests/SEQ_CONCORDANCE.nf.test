@@ -1,0 +1,57 @@
+// Tier 1 (unit, REAL). The deck's cross-tool concordance diagnostics.
+//
+// The value pinned hardest here is the ORIENTATION. NetTCR returns a probability (higher =
+// more reactive) and pMTnet a rank (LOWER = more reactive). The fixtures are built so that
+// the two tools agree perfectly on TCR1 -- but only once pMTnet's rank is negated. If the
+// sign flip were dropped, TCR1's Spearman rho would be -1.0 rather than 1.0, so this test
+// fails loudly on the one mistake that silently inverts every figure in the arm.
+nextflow_process {
+
+    name "SEQ_CONCORDANCE (real: NetTCR-2.2 vs pMTnet)"
+    script "../Module_4.nf"
+    process "SEQ_CONCORDANCE"
+
+    test("agreement is measured within a clonotype, with pMTnet's rank negated") {
+        when {
+            params { outdir = "$outputDir"; collapse_hla = 'best'; min_peptides = 3 }
+            process {
+                """
+                input[0] = [ file("${projectDir}/tests/fixtures/seq/nettcr_predictions.tsv") ]
+                input[1] = [ file("${projectDir}/tests/fixtures/seq/pmtnet_predictions.tsv") ]
+                """
+            }
+        }
+        then {
+            assert process.success
+
+            def files = process.out.out.get(0).collect { it.toString() }
+            ['concordance.tsv', 'concordance_summary.tsv', 'fig_nettcr_ranking.png',
+             'fig_pmtnet_ranking.png', 'fig_concordance_heatmap.png',
+             'fig_rank_agreement.png'].each { want ->
+                assert files.any { it.endsWith(want) } : "missing ${want}"
+            }
+
+            def sumFile = files.find { it.endsWith('concordance_summary.tsv') }
+            def lines = path(sumFile).readLines()
+            def header = lines[0].split('\t') as List
+            def rows = lines.drop(1).collectEntries { l ->
+                def f = l.split('\t', -1)
+                def m = [header, f].transpose().collectEntries()
+                [m.tcr_id, m]
+            }
+
+            // TCR1's two tools rank its four peptides identically once pMTnet is negated
+            assert rows['TCR1'].spearman_rho as Double == 1.0d
+            // TCR4 has one inversion, giving 0.8 over four peptides
+            assert Math.abs((rows['TCR4'].spearman_rho as Double) - 0.8d) < 1e-9
+            // both clonotypes agree on which two peptides are the top two
+            assert rows['TCR1'].top2_overlap as Double == 1.0d
+            assert rows['TCR4'].top2_overlap as Double == 1.0d
+            // four peptides each, all scored by both arms
+            assert rows['TCR1'].n_scored_by_both as Integer == 4
+            assert rows['TCR1'].percentile_reliable == 'True'
+
+            assert path(process.out.sm.get(0)).text.contains('m4_concordance.py')
+        }
+    }
+}

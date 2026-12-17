@@ -212,13 +212,66 @@ WRITTEN FOR THE PIPELINE (replacing scripts that could not be processes as uploa
                               reported side by side, so there is deliberately no combined
                               score column.
 
+VENDORED FROM THE TCRmodel2 CHECKOUT (2026-12-17, supplied by Ashwin -- unmodified)
+
+  scripts/parse_tcr_seq.py        ANARCI parsing: CDR3, variable domain, V/J germlines
+  scripts/pdb_utils.py            sequence extraction, chain renaming, MDAnalysis alignment
+  scripts/pmhc_templates.py       pMHC template search and the query->template alignment file
+  scripts/seq_utils.py            ANARCI/hmmsearch trimming of TCR and MHC sequences
+  scripts/tcr_utils.py            AHO renumbering and the chain-order convention
+  scripts/parse_tcr_seq_from_json.py      standalone: TCR fields out of a statistics.json
+  scripts/parse_cdr_confidence_from_json.py  standalone: per-model CDR3a/CDR3b pLDDT
+  scripts/download_alphafold_params.sh    DeepMind's fetcher for --ori_db's params/
+  scripts/download_pdb_mmcif.sh           DeepMind's fetcher for --ori_db's pdb_mmcif/
+  pmtnet_shap.py                  pMTnet explainability (alanine scan / KernelSHAP)
+  interface_hydrophobicity_map.py the whole-interface hydrophobicity map
+
+All three TCRmodel2 drivers do `from scripts import ...` at module level, so this closes
+the gap that stopped them importing. Python puts a script's own directory on sys.path, so
+bin/scripts is importable with no PYTHONPATH; the modelling processes additionally copy it
+into the task directory because seq_utils.trim_mhc opens "./scripts/mhc_hmm/classI.hmm"
+relative to the working directory.
+
+interface_hydrophobicity_map.py is the EARLIER, whole-interface version of
+interface_hydrophobicity.py, which is the one the pipeline uses: the newer script adds the
+CDR3 x peptide submatrix the deck's figures need, and the whole-interface map is mostly
+TCR-vs-MHC framework contact that is conserved across essentially every complex. Both are
+kept and either can be dispatched with --contacts_script.
+
+WRITTEN HERE BECAUSE ONLY THE WRAPPER WAS SUPPLIED
+
+  m4_concordance.py           run_module_4_concordance_v2.sh calls a module_4_concordance_v2.py
+                              that was not uploaded. This implements the deck's four
+                              sequence-arm diagnostics (per-tool raw-score ranking, the
+                              cross-tool concordance heatmap, rank-anchored agreement
+                              densities) against the SAME CLI that wrapper passed
+                              (--nettcr --pmtnet --outdir --collapse-hla --expected-hla), so
+                              the original drops in via --concordance_script unchanged.
+                              Orientation is handled in one place: NetTCR's probability is
+                              used as given, pMTnet's Rank is negated, because pMTnet is
+                              lower = more reactive. Concordance is computed WITHIN a
+                              clonotype; a pooled correlation would mostly measure which
+                              TCRs are easy.
+  m4_control_diagnostics.py   likewise for run_plot_diagnostics.sh's
+                              module_4_control_diagnostics.py: same CLI (--nettcr --pmtnet
+                              --controls --outdir --scale), swappable via
+                              --diagnostics_script. Reports AUC per tool PER CONTROL GROUP
+                              with n beside it, never one pooled number, so the deck's
+                              finding -- clean separation for the influenza control,
+                              inconclusive for the non-canonical antigens -- stays visible
+                              rather than averaging away.
+
 NOT IN THIS REPO — real gaps, and what each one blocks:
 
-  1. The TCRmodel2 `scripts/` package: parse_tcr_seq, pdb_utils, pmhc_templates, seq_utils,
-     tcr_utils. All three drivers `from scripts import ...` it at module level, so they do
-     not even import without it. Point --tcrmodel2_scripts at a checkout; the modelling
-     processes prepend it to PYTHONPATH. Until it is supplied, MODEL_TCRMODEL2 runs only
-     under -stub or --dry_run.
+  1. The TCRmodel2 data/ tree and the mhc_hmm profiles. pmhc_templates.py reads
+     data/templates/nr_cls_{I,II}_complexes.txt and data/templates/pdb/*.pmhc.pdb, and
+     parse_tcr_seq.get_seq greps data/databases/pdb_seqres.txt, all by paths relative to
+     the working directory; seq_utils.trim_mhc reads scripts/mhc_hmm/*.hmm. The supplied
+     folder was .py and .sh only, so these are still external: pass --tcrmodel2_data for
+     the data tree and --tcrmodel2_scripts to overlay the HMM profiles. Separately,
+     --ori_db (pdb_mmcif + AlphaFold params) and --tp_db (the TCR-pMHC fasta databases)
+     are the AlphaFold-side databases; scripts/download_alphafold_params.sh and
+     scripts/download_pdb_mmcif.sh fetch them, and both need aria2c.
 
   2. The STAG-LLM scoring step. The README names STAG-LLM as the structure arm's reactivity
      score, but no scorer was uploaded. check_contacts.sh shows the input is pickled
@@ -230,14 +283,15 @@ NOT IN THIS REPO — real gaps, and what each one blocks:
      --stag_score_script is given. Adjust that process's shell block to the real CLI when the
      scorer arrives. --stag_probabilities feeds probabilities in directly meanwhile.
 
-  3. TCRen. The README names it for interface ddG and packing; the uploaded energetics is
-     PyRosetta's InterfaceAnalyzerMover + ShapeComplementarityFilter. This module implements
-     what was uploaded. If TCRen is still intended it is a second process alongside
-     RELAX_SCORE_PYROSETTA, not a replacement for it, since the two scores are not comparable.
+  3. A TCRen potential matrix. `pip install tcren` brings the package; --tcren_potential
+     has no default on purpose, because only the archived original_tcren corresponds to the
+     published benchmark and an unpinned matrix makes scores incomparable between runs.
 
-  4. The sequence arm: NetTCR-2.2 and pMTnet, and the consolidation onto a common
-     within-clonotype percentile scale. Nothing uploaded. It is not in this file at all —
-     the README keeps the arms separate, so it belongs in its own sub-workflow.
+  4. The NetTCR-2.2 and pMTnet checkouts and pMTnet's trained library. Separate projects
+     with their own weights, so they are not vendored: pass --nettcr_repo, --pmtnet_repo
+     and --pmtnet_library. Without them the predict steps fail naming what is missing.
+     PMTNET_SHAP is the one exception: without a pMTnet install it runs --shap_mode demo
+     on a transparent stand-in and writes that mode into its summary.
 
   5. master.csv / labels.csv themselves (the clonotype x peptide design). The only evidence
      of the design is the 31 inlined calls in run_all_models.sh; assets/pairs_example.csv is
@@ -246,3 +300,8 @@ NOT IN THIS REPO — real gaps, and what each one blocks:
   6. check_contacts.sh is not wrapped. It is ad-hoc QC over $HOME-relative paths (peptide↔TCR
      neighbour counts across ranked_{0..4} and the edge-index shapes of a pickled graph);
      INTERFACE_CONTACTS computes the contact side of it properly, and the graph side needs (2).
+
+NEITHER TCRen NOR PyRosetta PRODUCES A ddG. TCRen gives a residue-level statistical
+contact-potential score and PyRosetta an interface energy in Rosetta Energy Units. The
+root README's "interface ddG" wording is wrong; the column names here say what the number
+actually is.

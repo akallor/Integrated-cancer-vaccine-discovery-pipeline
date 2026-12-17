@@ -1,0 +1,62 @@
+// Tier 1 (unit, REAL). Does either sequence-arm tool put the known-reactive controls
+// above the known-non-reactive ones?
+//
+// The thing pinned here is that the answer is reported PER CONTROL GROUP. The deck's
+// finding is that the arms separate the canonical influenza control cleanly and are
+// inconclusive for the non-canonical antigens; a single pooled AUC would hide exactly
+// that distinction, so the test asserts a canonical row and a non-canonical row exist
+// separately, with their own n.
+nextflow_process {
+
+    name "CONTROL_DIAGNOSTICS (real: labelled control separation)"
+    script "../Module_4.nf"
+    process "CONTROL_DIAGNOSTICS"
+
+    test("AUC is reported per tool per control group, on both scales, with n beside it") {
+        when {
+            params { outdir = "$outputDir"; diagnostics_scale = 'both'; min_peptides = 3 }
+            process {
+                """
+                input[0] = [ file("${projectDir}/tests/fixtures/seq/nettcr_predictions.tsv") ]
+                input[1] = [ file("${projectDir}/tests/fixtures/seq/pmtnet_predictions.tsv") ]
+                input[2] = file("${projectDir}/tests/fixtures/seq/controls_labelled.csv")
+                """
+            }
+        }
+        then {
+            assert process.success
+
+            def files = process.out.out.get(0).collect { it.toString() }
+            ['control_diagnostics.tsv', 'control_separation.tsv', 'fig_controls_raw.png',
+             'fig_controls_percentile.png', 'fig_control_separation.png'].each { want ->
+                assert files.any { it.endsWith(want) } : "missing ${want}"
+            }
+
+            def sepFile = files.find { it.endsWith('control_separation.tsv') }
+            def lines = path(sepFile).readLines()
+            def header = lines[0].split('\t') as List
+            def rows = lines.drop(1).collect { l ->
+                [header, l.split('\t', -1)].transpose().collectEntries()
+            }
+
+            // --scale both means every (tool, group) appears on the raw AND the
+            // percentile scale: 2 tools x 2 groups x 2 scales
+            assert rows.size() == 8
+            assert rows.count { it.scale == 'raw' } == 4
+            assert rows.count { it.scale == 'percentile' } == 4
+
+            // the groups are never collapsed into one number
+            def groups = rows.collect { it.control_group } as Set
+            assert groups == ['canonical', 'non-canonical'] as Set
+
+            // the fixtures are separable, so every AUC is 1.0 -- and the n that earned it
+            // is carried beside it, because an AUC over one positive is not evidence
+            assert rows.every { (it.auc as Double) == 1.0d }
+            def ncRaw = rows.find { it.scale == 'raw' && it.tool == 'nettcr' && it.control_group == 'non-canonical' }
+            assert ncRaw.n_pos as Integer == 1
+            assert ncRaw.n_neg as Integer == 2
+
+            assert path(process.out.sm.get(0)).text.contains('m4_control_diagnostics.py')
+        }
+    }
+}

@@ -1,0 +1,5 @@
+peptide,label,group
+GILGFVFTL,positive,canonical
+SLLMWITQC,negative,canonical
+MTFPATWTGAK,positive,non-canonical
+HLLQVGLRWQR,negative,non-canonical

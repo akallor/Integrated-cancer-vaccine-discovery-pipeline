@@ -73,8 +73,47 @@ Inputs (pass on the CLI):
                 (per-clonotype metadata keyed on CDR3b), --tcr_db (cdr3b -> sequences),
                 --allele_map (peptide -> allele) or --allele.
 
+  --seq_pairs   runs the SEQUENCE arm here, which is the deck's order: NetTCR-2.2 and
+                pMTnet score every clonotype x peptide pair, m4_consolidate_seq.py puts
+                them on one within-clonotype percentile scale, and SELECT_CONTROLS then
+                picks the top --n_positive / bottom --n_negative per clonotype for the
+                structure arm. --seq_pairs, --consolidated and --pairs are three ways into
+                the same DAG and are mutually exclusive.
+
+  --nettcr_repo / --pmtnet_repo / --pmtnet_library
+                the two predictors' checkouts. Neither is vendored (NetTCR-2.2 and pMTnet
+                are separate projects with their own weights); without them the predict
+                steps fail naming what is missing rather than inventing scores.
+
+  --controls    labelled controls (peptide, label, optional group). Supplying it turns on
+                CONTROL_DIAGNOSTICS, which asks whether either tool puts the known-reactive
+                controls above the known-non-reactive ones, reported per control group so
+                the canonical influenza control is never pooled with the non-canonical
+                antigens the deck calls inconclusive.
+
+  --run_shap    pMTnet explainability: per-position attribution over CDR3b x peptide by
+                alanine scan (default) or KernelSHAP. With --pmtnet_repo and
+                --pmtnet_library it calls the real model; without them it runs
+                --shap_mode demo on a transparent stand-in and records that in its summary,
+                so a demo run cannot be mistaken for a pMTnet run.
+
+  --tcrmodel2_data
+                the TCRmodel2 data/ tree. pmhc_templates.py opens
+                data/templates/nr_cls_I_complexes.txt and data/templates/pdb/*.pmhc.pdb,
+                and parse_tcr_seq.py greps data/databases/pdb_seqres.txt, all by paths
+                RELATIVE TO THE WORKING DIRECTORY, so this is staged as ./data rather than
+                passed as a flag. Not the same thing as --ori_db or --tp_db.
+
+  --tcrmodel2_scripts
+                now only an OVERLAY. The five Python modules the drivers import are
+                vendored at bin/scripts/; what is still missing from that folder is
+                mhc_hmm/{classI,classII_alpha,classII_beta}.hmm, which seq_utils.trim_mhc
+                needs to trim an over-long MHC sequence. Point this at a TCRmodel2 checkout
+                to supply them. Files already vendored are never overwritten.
+
 NO_MASTER / NO_TCR_DB / NO_ALLELE_MAP / NO_GROUPS / NO_STATS / NO_ENERGETICS / NO_CONTACTS /
-NO_STAG / NO_PAIRS / NO_ORI_DB / NO_TP_DB / NO_TCRMODEL2_SCRIPTS / NO_TCREN /
-NO_TCREN_PEPTIDES are empty sentinels standing for
+NO_STAG / NO_PAIRS / NO_ORI_DB / NO_TP_DB / NO_TCRMODEL2_SCRIPTS / NO_TCRMODEL2_DATA /
+NO_TCREN / NO_TCREN_PEPTIDES / NO_NETTCR_REPO / NO_PMTNET_REPO / NO_PMTNET_LIBRARY /
+NO_CDR12 / NO_CONTROLS are empty sentinels standing for
 "optional input not given" (distinct names avoid staged-filename collisions where two
 processes would otherwise stage the same sentinel). Do not remove.
