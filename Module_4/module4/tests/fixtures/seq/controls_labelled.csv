@@ -1,5 +1,10 @@
-peptide,label,group
-GILGFVFTL,positive,canonical
-SLLMWITQC,negative,canonical
-MTFPATWTGAK,positive,non-canonical
-HLLQVGLRWQR,negative,non-canonical
+tcr_id,cdr3b,peptide,label,hla,panel
+TCR1,CASSPPSTDTQYF,MTFPATWTGAK,positive,A*11:01,non-canonical
+TCR1,CASSPPSTDTQYF,HLLQVGLRWQR,negative,A*11:01,non-canonical
+TCR1,CASSPPSTDTQYF,KILEGITLILK,negative,A*11:01,non-canonical
+TCR4,CASSLGQAYEQYF,LQIPWKLLK,positive,A*11:01,non-canonical
+TCR4,CASSLGQAYEQYF,HLLQVGLRWQR,negative,A*11:01,non-canonical
+TCR4,CASSLGQAYEQYF,KILEGITLILK,negative,A*11:01,non-canonical
+FLU1,CASSIRSSYEQYF,GILGFVFTL,positive,A*02:01,canonical A*02:01
+FLU1,CASSIRSSYEQYF,SLLMWITQC,negative,A*02:01,canonical A*02:01
+FLU1,CASSIRSSYEQYF,NLVPMVATV,negative,A*02:01,canonical A*02:01

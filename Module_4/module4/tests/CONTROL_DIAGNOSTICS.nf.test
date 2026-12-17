@@ -1,20 +1,26 @@
-// Tier 1 (unit, REAL). Does either sequence-arm tool put the known-reactive controls
-// above the known-non-reactive ones?
+// Tier 1 (unit, REAL). The control-diagnostics step, running Ashwin's own
+// module_4_control_diagnostics.py, vendored unmodified.
 //
-// The thing pinned here is that the answer is reported PER CONTROL GROUP. The deck's
-// finding is that the arms separate the canonical influenza control cleanly and are
-// inconclusive for the non-canonical antigens; a single pooled AUC would hide exactly
-// that distinction, so the test asserts a canonical row and a non-canonical row exist
-// separately, with their own n.
+// That script splits TCRs into one figure per PANEL (an explicit panel column, else the
+// restricting HLA), so the canonical A*02:01 flu control gets its own figure rather than
+// being pooled with the non-canonical antigens. The deck's finding depends on that split
+// staying intact, so the test asserts both panels are present for both predictors, on
+// both scales. It also pins that --controls is passed through UNPROJECTED here, unlike in
+// SEQ_CONCORDANCE: 9 labelled pairs in, 3 positive and 6 negative.
 nextflow_process {
 
-    name "CONTROL_DIAGNOSTICS (real: labelled control separation)"
+    name "CONTROL_DIAGNOSTICS (real: Ashwin's module_4_control_diagnostics.py)"
     script "../Module_4.nf"
     process "CONTROL_DIAGNOSTICS"
 
-    test("AUC is reported per tool per control group, on both scales, with n beside it") {
+    test("one figure per predictor per panel, on both scales, controls unprojected") {
         when {
-            params { outdir = "$outputDir"; diagnostics_scale = 'both'; min_peptides = 3 }
+            params {
+                outdir                = "$outputDir"
+                diagnostics_scale     = 'both'
+                diagnostics_boundary  = 'median'
+                kappa_pred            = 20.0
+            }
             process {
                 """
                 input[0] = [ file("${projectDir}/tests/fixtures/seq/nettcr_predictions.tsv") ]
@@ -27,36 +33,27 @@ nextflow_process {
             assert process.success
 
             def files = process.out.out.get(0).collect { it.toString() }
-            ['control_diagnostics.tsv', 'control_separation.tsv', 'fig_controls_raw.png',
-             'fig_controls_percentile.png', 'fig_control_separation.png'].each { want ->
+            def pngs = files.findAll { it.endsWith('.png') }
+            // 2 predictors x 2 panels x (1 heatmap + 2 ridgeline scales) = 12
+            assert pngs.size() == 12 : "expected 12 figures, got ${pngs.size()}: ${pngs}"
+
+            // the canonical flu panel is NOT pooled with the non-canonical antigens
+            ['ranking_heatmap_NetTCR22_canonical_A0201.png',
+             'ranking_heatmap_pMTnet_canonical_A0201.png',
+             'ranking_heatmap_NetTCR22_non-canonical.png',
+             'ranking_heatmap_pMTnet_non-canonical.png'].each { want ->
                 assert files.any { it.endsWith(want) } : "missing ${want}"
             }
+            // --scale both emits a raw and a rank ridgeline for each predictor x panel
+            assert pngs.count { it.contains('bayes_ridgeline') && it.endsWith('_raw.png') } == 4
+            assert pngs.count { it.contains('bayes_ridgeline') && it.endsWith('_rank.png') } == 4
 
-            def sepFile = files.find { it.endsWith('control_separation.tsv') }
-            def lines = path(sepFile).readLines()
-            def header = lines[0].split('\t') as List
-            def rows = lines.drop(1).collect { l ->
-                [header, l.split('\t', -1)].transpose().collectEntries()
-            }
-
-            // --scale both means every (tool, group) appears on the raw AND the
-            // percentile scale: 2 tools x 2 groups x 2 scales
-            assert rows.size() == 8
-            assert rows.count { it.scale == 'raw' } == 4
-            assert rows.count { it.scale == 'percentile' } == 4
-
-            // the groups are never collapsed into one number
-            def groups = rows.collect { it.control_group } as Set
-            assert groups == ['canonical', 'non-canonical'] as Set
-
-            // the fixtures are separable, so every AUC is 1.0 -- and the n that earned it
-            // is carried beside it, because an AUC over one positive is not evidence
-            assert rows.every { (it.auc as Double) == 1.0d }
-            def ncRaw = rows.find { it.scale == 'raw' && it.tool == 'nettcr' && it.control_group == 'non-canonical' }
-            assert ncRaw.n_pos as Integer == 1
-            assert ncRaw.n_neg as Integer == 2
-
-            assert path(process.out.sm.get(0)).text.contains('m4_control_diagnostics.py')
+            // the labelled file reaches this script whole: 3 positives and 6 negatives
+            def sm = path(process.out.sm.get(0)).text
+            assert sm.contains('module_4_control_diagnostics.py')
+            assert sm.contains('12 figure(s)')
+            assert sm.contains('TCRs (controls): 3')
+            assert sm.contains('labelled pairs: 9 (pos 3, neg 6)')
         }
     }
 }

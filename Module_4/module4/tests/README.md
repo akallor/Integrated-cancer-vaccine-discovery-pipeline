@@ -9,15 +9,20 @@ complexes the structure arm models. Nothing here models a complex the sequence a
 did not rank, unless you hand it `--pairs` directly.
 
 ## Tier 1 — unit, REAL execution (no GPU, no AlphaFold, no PyRosetta)
-- **SEQ_CONCORDANCE** — the deck's cross-tool diagnostics. What is pinned hardest is the
-  ORIENTATION: NetTCR returns a probability (higher = more reactive) and pMTnet a rank
-  (lower = more reactive), and the fixtures are built so the two agree perfectly on TCR1
-  *only once pMTnet's rank is negated*. Drop the sign flip and TCR1's Spearman rho goes
-  from 1.0 to -1.0, so the one mistake that silently inverts every figure in the arm
-  fails loudly. TCR4's 0.8 and both clonotypes' top-2 overlap are pinned too.
-- **CONTROL_DIAGNOSTICS** — asserts that AUC is reported per tool *per control group* on
-  both scales (8 rows: 2 tools x 2 groups x 2 scales), never pooled, and that the n
-  behind each AUC is carried beside it.
+- **SEQ_CONCORDANCE** — runs Ashwin's own `module_4_concordance.py`, vendored
+  unmodified, so what the test pins is the ADAPTER around it: two NetTCR shards must join
+  into one table with a single header (a stray header read as a data row would poison
+  every statistic), the normalised tables must be renamed into the shapes that script
+  actually reads, and the LABELLED controls file must be projected to its positives
+  before being passed as `--controls`, because that script treats every row there as a
+  cognate positive. The test asserts exactly 3 cognate rows out of 11, and that the
+  summary carries the script's own verdict verbatim (`Spearman=0.94`), not a recomputed
+  one.
+- **CONTROL_DIAGNOSTICS** — runs Ashwin's own `module_4_control_diagnostics.py`,
+  unmodified. It splits TCRs into one figure per panel, so the canonical A*02:01 flu
+  control gets its own figure rather than being pooled with the non-canonical antigens;
+  the test asserts both panels for both predictors on both scales (12 figures) and that
+  `--controls` reaches it unprojected (9 labelled pairs, 3 positive and 6 negative).
 - **PMTNET_SHAP** — with no pMTnet install the step falls back to `--shap_mode demo`; the
   test asserts the summary says `mode=demo`, so a figure drawn without pMTnet can never
   be presented as a pMTnet attribution. A second case asserts that asking for
@@ -86,7 +91,8 @@ install it, and expect to adjust snapshot/assertion syntax rather than behaviour
 
 ## Python the tests need
 
-`pandas`, `numpy`, `matplotlib`, `seaborn`, `biopython`. The vendored TCRmodel2
+`pandas`, `numpy`, `matplotlib`, `seaborn`, `biopython` and **SciPy** (which only the two
+vendored sequence-arm scripts need). The vendored TCRmodel2
 `scripts/` package additionally imports `MDAnalysis`, `anarci` and `absl-py`, but no test
 exercises it — the modelling processes are stubbed. No NetTCR-2.2 or pMTnet checkout, no
 AlphaFold weights, no TCRmodel2 data tree, no PyRosetta, no TCRen potential and no GPU: every process that needs one has a

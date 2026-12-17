@@ -1,23 +1,36 @@
-// Tier 1 (unit, REAL). The deck's cross-tool concordance diagnostics.
+// Tier 1 (unit, REAL). The cross-tool concordance step, running Ashwin's own
+// module_4_concordance.py, vendored unmodified.
 //
-// The value pinned hardest here is the ORIENTATION. NetTCR returns a probability (higher =
-// more reactive) and pMTnet a rank (LOWER = more reactive). The fixtures are built so that
-// the two tools agree perfectly on TCR1 -- but only once pMTnet's rank is negated. If the
-// sign flip were dropped, TCR1's Spearman rho would be -1.0 rather than 1.0, so this test
-// fails loudly on the one mistake that silently inverts every figure in the arm.
+// Because that script is unmodified, what this test really pins is the ADAPTER around it:
+//   * several per-shard prediction tables become ONE table per predictor, with a single
+//     header -- a stray header read as a data row would silently poison every statistic;
+//   * the arm's normalised tables are renamed into the shapes the script actually reads
+//     (peptide,A3,B3,prediction and CDR3,Antigen,HLA,Rank), with pMTnet's Rank left as the
+//     tool reports it, because the script orients it itself;
+//   * the LABELLED controls file is projected to its positives before being passed as
+//     --controls, since that script treats every row there as a cognate positive. Handing
+//     it the labelled negatives would mark them cognate and invert the intra-tool analysis.
 nextflow_process {
 
-    name "SEQ_CONCORDANCE (real: NetTCR-2.2 vs pMTnet)"
+    name "SEQ_CONCORDANCE (real: Ashwin's module_4_concordance.py)"
     script "../Module_4.nf"
     process "SEQ_CONCORDANCE"
 
-    test("agreement is measured within a clonotype, with pMTnet's rank negated") {
+    test("shards are joined, tables adapted, and the labelled file reduced to its cognates") {
         when {
-            params { outdir = "$outputDir"; collapse_hla = 'best'; min_peptides = 3 }
+            params {
+                outdir             = "$outputDir"
+                collapse_hla       = 'best'
+                reactive_threshold = 0.5
+                expected_hla       = 'A*02:01,A*11:01,A*33:03'
+            }
             process {
                 """
-                input[0] = [ file("${projectDir}/tests/fixtures/seq/nettcr_predictions.tsv") ]
+                // two NetTCR shards on purpose: the join is the thing being tested
+                input[0] = [ file("${projectDir}/tests/fixtures/seq/nettcr_shard_a.tsv"),
+                             file("${projectDir}/tests/fixtures/seq/nettcr_shard_b.tsv") ]
                 input[1] = [ file("${projectDir}/tests/fixtures/seq/pmtnet_predictions.tsv") ]
+                input[2] = file("${projectDir}/tests/fixtures/seq/controls_labelled.csv")
                 """
             }
         }
@@ -25,33 +38,32 @@ nextflow_process {
             assert process.success
 
             def files = process.out.out.get(0).collect { it.toString() }
-            ['concordance.tsv', 'concordance_summary.tsv', 'fig_nettcr_ranking.png',
-             'fig_pmtnet_ranking.png', 'fig_concordance_heatmap.png',
-             'fig_rank_agreement.png'].each { want ->
+            ['merged_harmonized.tsv', 'intra_tool_summary.tsv', 'inter_tool_summary.tsv',
+             'concordance_eligible_subset.tsv', 'concordance_heatmap.png',
+             'reactive_venn.png', 'per_tcr_rank_dotplot.png'].each { want ->
                 assert files.any { it.endsWith(want) } : "missing ${want}"
             }
 
-            def sumFile = files.find { it.endsWith('concordance_summary.tsv') }
-            def lines = path(sumFile).readLines()
-            def header = lines[0].split('\t') as List
-            def rows = lines.drop(1).collectEntries { l ->
-                def f = l.split('\t', -1)
-                def m = [header, f].transpose().collectEntries()
-                [m.tcr_id, m]
-            }
+            // both shards survived the join: 11 prediction rows in, 11 harmonised out,
+            // and no header line leaked into the body
+            def merged = path(files.find { it.endsWith('merged_harmonized.tsv') }).readLines()
+            assert merged.size() == 12
+            assert merged.drop(1).every { !it.startsWith('peptide\t') }
 
-            // TCR1's two tools rank its four peptides identically once pMTnet is negated
-            assert rows['TCR1'].spearman_rho as Double == 1.0d
-            // TCR4 has one inversion, giving 0.8 over four peptides
-            assert Math.abs((rows['TCR4'].spearman_rho as Double) - 0.8d) < 1e-9
-            // both clonotypes agree on which two peptides are the top two
-            assert rows['TCR1'].top2_overlap as Double == 1.0d
-            assert rows['TCR4'].top2_overlap as Double == 1.0d
-            // four peptides each, all scored by both arms
-            assert rows['TCR1'].n_scored_by_both as Integer == 4
-            assert rows['TCR1'].percentile_reliable == 'True'
+            // the cognate projection worked: exactly the three labelled POSITIVES are
+            // marked cognate, and none of the six labelled negatives is
+            def header = merged[0].split('\t') as List
+            def ci = header.indexOf('is_cognate')
+            def cognates = merged.drop(1).findAll { it.split('\t', -1)[ci] == 'True' }
+            assert cognates.size() == 3 : "expected 3 cognate pairs, got ${cognates.size()}"
 
-            assert path(process.out.sm.get(0)).text.contains('m4_concordance.py')
+            // the summary carries the script's own verdict verbatim, not a recomputed one
+            def sm = path(process.out.sm.get(0)).text
+            assert sm.contains('module_4_concordance.py')
+            assert sm.contains('11 harmonised row(s)')
+            assert sm.contains('VERDICT on 11 jointly-scorable pairs')
+            // the fixtures agree strongly once pMTnet's rank is oriented by the script
+            assert sm.contains('Spearman=0.94')
         }
     }
 }
