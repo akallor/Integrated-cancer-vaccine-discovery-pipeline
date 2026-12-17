@@ -39,10 +39,11 @@ Inputs (pass on the CLI):
                 /home/ubuntu/neoantigen_pipeline/tcrmodel2/scripts here.
   --tp_db       REQUIRED (unless --dry_run). TCRmodel2 TCR-pMHC database: uniref90.tcrmhc.fasta,
                 mgnify.fasta, small_bfd.tcrmhc.fasta, pdb_seqres.txt, uniprot.tcrmhc.fasta.
-  --tcrmodel2_scripts
-                a checkout of the TCRmodel2 `scripts/` package (parse_tcr_seq, pdb_utils,
-                pmhc_templates, seq_utils, tcr_utils). All three drivers import it and it is
-                NOT vendored in this repo; the modelling processes put this on PYTHONPATH.
+  --tcrmodel2_data / --tcrmodel2_scripts
+                see the entries further down. The TCRmodel2 `scripts/` package itself
+                (parse_tcr_seq, pdb_utils, pmhc_templates, seq_utils, tcr_utils) IS
+                vendored at bin/scripts/, so --tcrmodel2_scripts is only an overlay for
+                the mhc_hmm/*.hmm profiles; --tcrmodel2_data supplies the data/ tree.
 
   --run_tcren / --tcren_potential
                 TCRen is this arm's SCORING step and is on by default, but --tcren_potential

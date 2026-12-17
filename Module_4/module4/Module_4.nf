@@ -1,19 +1,29 @@
 #!/usr/bin/env nextflow
 // ===============================================================================
-//  Module_4.nf  --  TCR reactivity: STRUCTURE AND ENERGETICS ARM (Module 4)
+//  Module_4.nf  --  TCR reactivity prediction (Module 4): BOTH ARMS
 // -------------------------------------------------------------------------------
-//  Per the root README, Module 4 has two independent arms that are deliberately
-//  kept separate and are NOT collapsed into a single call. This file implements the
-//  structure arm only:
+//  Per the root README and the Aureon meeting 4 deck (29/09/2026, slides 11 and 18),
+//  Module 4 has two arms whose results are reported SIDE BY SIDE and are deliberately
+//  NOT collapsed into a single reactive / not-reactive call:
 //
+//    SEQUENCE ARM (runs first)
+//      NetTCR-2.2 and pMTnet score every clonotype x peptide x allele pair; the two
+//      are consolidated onto one within-clonotype percentile scale; cross-tool
+//      concordance and labelled-control diagnostics are drawn beside them, with
+//      optional per-position pMTnet attribution over CDR3b x peptide.
+//
+//    STRUCTURE AND ENERGETICS ARM (models what the sequence arm selected)
 //      TCRmodel2 builds the pMHC-TCR interface from CDR3a/b, TCRa/b and MHC
-//      sequences; interface energetics and packing are computed on the relaxed
-//      complex; interface hydrophobicity is mapped per contact; STAG-LLM scores
-//      reactivity from the predicted structures. Model confidence is pLDDT.
+//      sequences; TCRen scores the interface; interface hydrophobicity is mapped
+//      per contact; STAG-LLM scores reactivity from the predicted structures.
+//      Model confidence is pLDDT. PyRosetta interface QC is optional and off by
+//      default. NEITHER TCRen NOR PyRosetta PRODUCES A ddG -- see bin/README.txt.
 //
-//  The sequence arm (NetTCR-2.2, pMTnet, consolidated on a within-clonotype
-//  percentile scale) is NOT here: no wrapper for either predictor was supplied.
-//  It belongs in its own file/sub-workflow so the two arms stay separable.
+//  THREE WAYS IN, mutually exclusive:
+//    --seq_pairs     run the sequence arm here, then model the top --n_positive /
+//                    bottom --n_negative pairs per clonotype. This is the deck's order.
+//    --consolidated  start from a sequence-arm table you already have.
+//    --pairs         name the complexes to model yourself and skip the selection.
 //
 //  WHAT THIS REPLACES
 //    run_all_models.sh            31 sequential `run_tcrmodel2.py` calls with all four
@@ -32,6 +42,24 @@
 //    run_interface_hydrophobicity.sh  one example invocation; now one task per structure.
 //    stitchr.sh                   two hand-written stitchr calls; now STITCHR over the
 //                                 samplesheet's V/J/CDR3 columns.
+//    run_pmtnet.sh                one pMTnet call on a fixed input; now PREDICT_PMTNET
+//                                 over the samplesheet (--pmtnet_repo, --pmtnet_library).
+//    run_pmtnet_shap.sh           now PMTNET_SHAP (--run_shap).
+//    run_module_4_concordance_v2.sh / run_plot_diagnostics.sh
+//                                 now SEQ_CONCORDANCE and CONTROL_DIAGNOSTICS, which
+//                                 run the same two scripts those wrappers called.
+//
+//  VENDORED IN bin/ (unmodified; see bin/README.txt for provenance)
+//    bin/scripts/                 the TCRmodel2 `scripts/` package -- parse_tcr_seq,
+//                                 pdb_utils, pmhc_templates, seq_utils, tcr_utils --
+//                                 which all three drivers import at module level, plus
+//                                 the two JSON parsers and DeepMind's database fetchers.
+//    module_4_concordance.py      Ashwin's cross-tool concordance (vendored under the
+//                                 name its sibling imports, not as _v2).
+//    module_4_control_diagnostics.py   Ashwin's labelled-control diagnostics. Needs the
+//                                 one above beside it: it imports it by module name.
+//    pmtnet_shap.py               pMTnet per-position attribution.
+//    Both concordance scripts need SciPy, which nothing else in this module does.
 //
 //  Real script interfaces (from the uploaded code):
 //    run_tcrmodel2.py  --output_dir --job_id --tcra_seq --tcrb_seq --pep_seq --mhca_seq
@@ -44,30 +72,47 @@
 //                      --cdr3a --cdr3b [--cutoff --hbond-cutoff --saltbridge-cutoff
 //                      --label --append-metrics --outdir]
 //
-//  NOT UPLOADED -- these are real gaps, not oversights (see bin/README.txt):
-//    * the TCRmodel2 `scripts/` package (parse_tcr_seq, pdb_utils, pmhc_templates,
-//      seq_utils, tcr_utils) is imported by all three drivers and is not in the repo.
-//      Point --tcrmodel2_scripts at a checkout of it; the process puts it on PYTHONPATH.
-//    * the STAG-LLM scoring script. check_contacts.sh shows its input is pickled
+//  STILL EXTERNAL -- real gaps, not oversights (see bin/README.txt):
+//    * The TCRmodel2 DATA tree and the mhc_hmm profiles. pmhc_templates.py reads
+//      data/templates/*, parse_tcr_seq.py greps data/databases/pdb_seqres.txt and
+//      seq_utils.trim_mhc opens scripts/mhc_hmm/*.hmm, all by paths RELATIVE TO THE
+//      WORKING DIRECTORY. Pass --tcrmodel2_data for the data tree, and
+//      --tcrmodel2_scripts to overlay the HMM profiles onto the vendored package.
+//      Separately --ori_db (pdb_mmcif + AlphaFold params) and --tp_db (the TCR-pMHC
+//      fasta databases); bin/scripts/download_*.sh fetch those and need aria2c.
+//      `--dry_run` reports which of the three it found, before you commit a GPU.
+//    * The NetTCR-2.2 and pMTnet checkouts and pMTnet's trained library
+//      (--nettcr_repo, --pmtnet_repo, --pmtnet_library). Separate projects with their
+//      own weights, so they are not vendored. PMTNET_SHAP is the one step that
+//      degrades rather than fails: without a pMTnet install it runs --shap_mode demo
+//      on a stand-in and writes that mode into its summary.
+//    * The STAG-LLM scoring script. check_contacts.sh shows its input is pickled
 //      hetero-graphs under hetero_edge_graphs/, but neither the graph builder nor the
 //      scorer was supplied, and get_logit_dataframe.py hardcoded one run's output
 //      probabilities. Supply a scorer with --stag_score_script, or feed probabilities
 //      straight in with --stag_probabilities; without either, the STAG arm is skipped
 //      and the evidence table simply has no STAG column.
-//    * TCRen. The README names it for interface ddG; the uploaded energetics is
-//      PyRosetta's InterfaceAnalyzerMover. This module implements what was uploaded.
+//    * A TCRen potential matrix (--tcren_potential). It has no default on purpose:
+//      only the archived original_tcren matches the published benchmark, and an
+//      unpinned matrix makes scores incomparable between runs.
 //
 //  The absolute /home/ubuntu paths that run_all_models.sh passed as --ori_db are now
 //  --ori_db / --tp_db params with checkIfExists.
 //
 //  RUN:
+//    # both arms, the deck's order:
 //    nextflow run Module_4.nf \
-//      --pairs assets/pairs_example.csv --mhc_table assets/mhc_sequences.tsv \
+//      --seq_pairs pairs.csv --controls controls_labelled.csv \
+//      --nettcr_repo /opt/NetTCR-2.2 --pmtnet_repo /opt/pMTnet --pmtnet_library /opt/pMTnet/library \
 //      --ori_db /data/alphafold --tp_db /data/tcrmodel2/databases \
-//      --tcrmodel2_scripts /opt/tcrmodel2
+//      --tcrmodel2_data /opt/tcrmodel2/data --tcrmodel2_scripts /opt/tcrmodel2/scripts \
+//      --tcren_potential original_tcren
 //
 //    # whole DAG, no GPU and no external tools:
 //    nextflow run Module_4.nf -stub --pairs assets/pairs_example.csv --ori_db . --tp_db .
+//
+//    # the sequence arm alone, stopping at its consolidated table:
+//    nextflow run Module_4.nf -entry SEQ --seq_pairs pairs.csv --controls controls_labelled.csv
 //
 //    # re-run only the figures on an existing evidence table:
 //    nextflow run Module_4.nf -entry PLOTS --evidence results_module4/evidence/module4_structure_evidence.tsv
@@ -1520,7 +1565,7 @@ workflow {
         if (workflow.success) println "  ${renderBar(total, total)}"
         println ''
         println (workflow.success
-            ? "  Module_4 (structure arm) complete  ->  ${params.outdir}/  (status: OK)"
+            ? "  Module_4 (${params.seq_pairs ? 'both arms' : 'structure arm'}) complete  ->  ${params.outdir}/  (status: OK)"
             : "  Module_4 FAILED  (see .nextflow.log)")
     }
 }

@@ -6,13 +6,17 @@ This directory holds BOTH arms of Module 4. The sequence arm comes first and is
 documented immediately below; the structure and energetics arm, which models the controls
 the sequence arm selects, is documented from "STRUCTURE AND ENERGETICS ARM" onwards.
 
-PROVIDED HERE (inferred -- nothing was uploaded for this arm; replace with your own
-if you have them):
+WRITTEN HERE (inferred -- no wrapper for either predictor was uploaded; replace with
+your own if you have them):
   m4_nettcr_predict.py    NetTCR-2.2 wrapper
   m4_pmtnet_predict.py    pMTnet wrapper
   m4_consolidate_seq.py   within-clonotype percentile consolidation of the two arms
   m4_seq_common.py        shared samplesheet / allele / percentile / summary helpers
                           (imported by all three; same role as mod3_common.py)
+
+The arm's DIAGNOSTICS, by contrast, are Ashwin's own scripts, vendored unmodified --
+module_4_concordance.py and module_4_control_diagnostics.py; see "VENDORED FROM ASHWIN'S
+OWN ANALYSIS" below.
 
 The root README specifies this arm as "NetTCR-2.2 and pMTnet, consolidated on a common
 within-clonotype percentile scale". It names the scale but does not define it, so
