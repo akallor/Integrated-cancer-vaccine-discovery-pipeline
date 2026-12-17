@@ -68,10 +68,10 @@ nextflow_pipeline {
             assert path("$outputDir/evidence/module4_structure_evidence.tsv").exists()
 
             // the sequence arm's own diagnostics
-            assert path("$outputDir/sequence/concordance/concordance_out/fig_concordance_heatmap.png").exists()
-            assert path("$outputDir/sequence/concordance/concordance_out/fig_rank_agreement.png").exists()
+            assert path("$outputDir/sequence/concordance/concordance_out/merged_harmonized.tsv").exists()
+            assert path("$outputDir/sequence/concordance/concordance_out/concordance_heatmap.png").exists()
             // --controls is what turns the control panel on
-            assert path("$outputDir/sequence/control_diagnostics/diag_out/control_separation.tsv").exists()
+            assert path("$outputDir/sequence/control_diagnostics/diag_out/control_diagnostics_report.txt").exists()
             // --run_shap adds the pMTnet attribution step
             assert path("$outputDir/sequence/pmtnet_shap/shap_out/pmtnet_attribution.tsv").exists()
         }

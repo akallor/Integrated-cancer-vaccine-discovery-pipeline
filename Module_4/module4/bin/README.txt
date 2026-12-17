@@ -238,28 +238,76 @@ CDR3 x peptide submatrix the deck's figures need, and the whole-interface map is
 TCR-vs-MHC framework contact that is conserved across essentially every complex. Both are
 kept and either can be dispatched with --contacts_script.
 
-WRITTEN HERE BECAUSE ONLY THE WRAPPER WAS SUPPLIED
+VENDORED FROM ASHWIN'S OWN ANALYSIS (2026-12-17 -- unmodified)
 
-  m4_concordance.py           run_module_4_concordance_v2.sh calls a module_4_concordance_v2.py
-                              that was not uploaded. This implements the deck's four
-                              sequence-arm diagnostics (per-tool raw-score ranking, the
-                              cross-tool concordance heatmap, rank-anchored agreement
-                              densities) against the SAME CLI that wrapper passed
-                              (--nettcr --pmtnet --outdir --collapse-hla --expected-hla), so
-                              the original drops in via --concordance_script unchanged.
-                              Orientation is handled in one place: NetTCR's probability is
-                              used as given, pMTnet's Rank is negated, because pMTnet is
-                              lower = more reactive. Concordance is computed WITHIN a
-                              clonotype; a pooled correlation would mostly measure which
-                              TCRs are easy.
-  m4_control_diagnostics.py   likewise for run_plot_diagnostics.sh's
-                              module_4_control_diagnostics.py: same CLI (--nettcr --pmtnet
-                              --controls --outdir --scale), swappable via
-                              --diagnostics_script. Reports AUC per tool PER CONTROL GROUP
-                              with n beside it, never one pooled number, so the deck's
-                              finding -- clean separation for the influenza control,
-                              inconclusive for the non-canonical antigens -- stays visible
-                              rather than averaging away.
+  module_4_concordance.py          the script run_module_4_concordance_v2.sh calls
+  module_4_control_diagnostics.py  the script run_plot_diagnostics.sh calls
+
+Both replace the m4_concordance.py / m4_control_diagnostics.py written here while only
+their wrappers were available; those two are gone and these are what the pipeline runs.
+
+NAMING. The file arrived as module_4_concordance_v2.py, but the diagnostics script does
+`from module_4_concordance import cdr3_core, load_nettcr, load_pmtnet, within_group_pct`.
+It is vendored under the name that import expects. Nothing inside either file was edited;
+bin/ is on PATH and Python puts a script's own directory on sys.path, so the sibling
+import resolves with no PYTHONPATH.
+
+WHAT THEY DO, AND WHY THE PIPELINE ADAPTS TO THEM RATHER THAN THE REVERSE. Both read the
+PREDICTORS' OWN output shapes -- NetTCR's peptide,A3,B3,prediction and pMTnet's
+CDR3,Antigen,HLA,Rank -- not the normalised tables m4_nettcr_predict.py and
+m4_pmtnet_predict.py emit. Since they are unmodified, m4_seq_to_raw.py renames the
+columns into those shapes before each step. It renames and nothing else: no score is
+recomputed and no missing value is filled. pMTnet's Rank is passed through as the tool
+reports it (lower = more reactive), because both scripts orient it themselves
+(pmtnet_signal = -Rank in one, reactivity = 1 - Rank in the other); flipping it in the
+adapter would invert both.
+
+  module_4_concordance.py     harmonises the two tools onto a within-CDR3 reactivity
+                              percentile, joining on a CDR3-beta CORE (one leading C and
+                              one trailing F/W stripped) so NetTCR's trimmed loops match
+                              pMTnet's full CDR3. Reports intra-tool cognate rank and
+                              per-TCR AUC, inter-tool Spearman and a reactive-call
+                              cross-tab, and a GATED concordance -- Spearman plus Cohen's
+                              kappa on only those pairs NetTCR is in-distribution for and
+                              pMTnet could legitimately HLA-restrict -- then prints a
+                              plain-English verdict. Outputs merged_harmonized.tsv,
+                              intra_tool_summary.tsv, inter_tool_summary.tsv,
+                              concordance_eligible_subset.tsv, concordance_heatmap.png,
+                              reactive_venn.png, per_tcr_rank_dotplot.png.
+                              TWO CONTROLS FILES ARE NOT THE SAME FILE: this script's
+                              --controls is a COGNATE list (cdr3b, peptide) and it treats
+                              EVERY row as a positive. m4_seq_to_raw.py --cognate-out
+                              projects the labelled file down to its positives first;
+                              passing the labelled file whole would mark its negatives
+                              cognate and invert the intra-tool analysis.
+  module_4_control_diagnostics.py
+                              per-TCR control diagnostics from the RAW scores: a ranking
+                              heatmap per (predictor x TCR) with positives starred and
+                              negatives ringed, and Bayesian-style ridgelines putting the
+                              known label (a Beta peaked at 1 or 0) beside the predictor's
+                              posterior, with P(the predictor agrees) printed per row.
+                              --scale raw shows calibration, --scale rank is
+                              calibration-free, --scale both emits each. Its --controls is
+                              the LABELLED file (cdr3b, peptide, label, optionally tcr_id,
+                              hla, panel) and is passed through unprojected. It splits
+                              TCRs into one figure per panel -- an explicit panel column,
+                              else the restricting HLA -- so the canonical A*02:01 flu
+                              control gets its own figure instead of being pooled with the
+                              non-canonical antigens. A TCR therefore needs ONE panel
+                              value; a TCR carrying two keeps only the first.
+                              Neither script writes a .summary, so the processes build one
+                              from what each produced, lifting the verdict line VERBATIM
+                              rather than recomputing it.
+
+  m4_seq_to_raw.py            the rename-only adapter described above, and the cognate
+                              projection.
+  m4_cat_shards.py            joins per-shard prediction tables into one table per
+                              predictor, keeping a single header. Both vendored scripts
+                              take ONE file per predictor; a plain `cat` would leave a
+                              header in the body for pandas to read as a data row. A shard
+                              whose header differs is an error, not a silent misalignment.
+
+Both vendored scripts need SciPy, which nothing else in this module does.
 
 NOT IN THIS REPO — real gaps, and what each one blocks:
 

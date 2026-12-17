@@ -85,11 +85,15 @@ Inputs (pass on the CLI):
                 are separate projects with their own weights); without them the predict
                 steps fail naming what is missing rather than inventing scores.
 
-  --controls    labelled controls (peptide, label, optional group). Supplying it turns on
-                CONTROL_DIAGNOSTICS, which asks whether either tool puts the known-reactive
-                controls above the known-non-reactive ones, reported per control group so
-                the canonical influenza control is never pooled with the non-canonical
-                antigens the deck calls inconclusive.
+  --controls    labelled controls, in the shape Ashwin's own diagnostics script reads:
+                columns cdr3b, peptide, label, and optionally tcr_id, hla and panel.
+                Supplying it turns on CONTROL_DIAGNOSTICS and gives SEQ_CONCORDANCE its
+                cognate pairs. Give each TCR ONE panel (or one restricting HLA): the
+                diagnostics script draws a figure per panel so the canonical A*02:01 flu
+                control is not pooled with the non-canonical antigens, and a TCR carrying
+                two panel values keeps only the first. The concordance step receives the
+                positives-only projection of this file, because its own --controls means
+                "cognate pairs" and it treats every row as a positive.
 
   --run_shap    pMTnet explainability: per-position attribution over CDR3b x peptide by
                 alanine scan (default) or KernelSHAP. With --pmtnet_repo and

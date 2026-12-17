@@ -117,9 +117,18 @@ params.pct_high           = 75.0
 params.pct_low            = 25.0
 params.controls           = null   // labelled controls -> the diagnostics step runs
 params.run_concordance    = true   // the deck's cross-tool concordance figures
-params.collapse_hla       = 'best' // how to reduce a pair scored under several alleles
-params.expected_hla       = null   // comma-separated; anything else is kept but flagged
-params.diagnostics_scale  = 'both'
+// the flags below are module_4_concordance.py's and module_4_control_diagnostics.py's
+// own, kept at those scripts' defaults; see bin/README.txt for what each gates
+params.collapse_hla       = 'best' // best | keep -- reduce a pair scored under several HLAs
+params.expected_hla       = null   // comma-separated; pMTnet rows on any other HLA are
+                                   // marked invalid and dropped from concordance
+params.reactive_threshold = 0.5    // within-CDR3 percentile at/above which a pair is "reactive"
+params.nettcr_sim_min     = 0.95   // training-similarity below which NetTCR is out of distribution
+params.nettcr_binder_pct  = 5.0    // NetTCR percentile_rank (percent) for a binder call
+params.pmtnet_binder_rank = 0.02   // pMTnet rank (fraction) for a binder call
+params.diagnostics_scale  = 'both' // raw | rank | both -- the ridgeline x-axis
+params.diagnostics_boundary = 'median'  // median | half -- the ridgeline dividing line
+params.kappa_pred         = 20.0   // concentration of the predictor's Beta posterior
 // pMTnet explainability: per-position attribution over CDR3b x peptide
 params.run_shap           = false
 params.shap_pairs         = null   // pairs to explain; defaults to the selected controls
@@ -169,8 +178,10 @@ params.dry_run            = false  // resolve + validate every triple, call no e
 params.nettcr_script       = 'm4_nettcr_predict.py'
 params.pmtnet_script       = 'm4_pmtnet_predict.py'
 params.consolidate_script  = 'm4_consolidate_seq.py'
-params.concordance_script  = 'm4_concordance.py'
-params.diagnostics_script  = 'm4_control_diagnostics.py'
+params.concordance_script  = 'module_4_concordance.py'
+params.diagnostics_script  = 'module_4_control_diagnostics.py'
+params.seq_to_raw_script   = 'm4_seq_to_raw.py'
+params.cat_shards_script   = 'm4_cat_shards.py'
 params.pmtnet_shap_script  = 'pmtnet_shap.py'
 params.samplesheet_script  = 'm4_build_samplesheet.py'
 params.stitchr_script      = 'm4_stitchr_fill.py'
@@ -332,54 +343,74 @@ process SEQ_CONCORDANCE {
     input:
     path nettcr, stageAs: 'nettcr_in/*'
     path pmtnet, stageAs: 'pmtnet_in/*'
+    path controls, stageAs: 'controls_in'
     output:
-    path "concordance_out/*",      emit: out
-    path "concordance.summary",    emit: sm
+    path "concordance_out/*",   emit: out
+    path "concordance.summary", emit: sm
     shell:
     '''
     set -euo pipefail
-    # one table per tool: the concordance script takes a single file each, so if the arm
-    # produced several shards they are concatenated header-aware before the join
-    python3 - nettcr_in pmtnet_in <<'PY'
-import sys, os, glob
-for d, out in zip(sys.argv[1:3], ("nettcr_all.tsv", "pmtnet_all.tsv")):
-    files = sorted(glob.glob(os.path.join(d, "*")))
-    head, body = None, []
-    for f in files:
-        with open(f) as fh:
-            lines = fh.read().splitlines()
-        if not lines:
-            continue
-        if head is None:
-            head = lines[0]
-        body += lines[1:]
-    with open(out, "w") as fh:
-        fh.write("\\n".join([head or ""] + body) + "\\n")
-PY
+    # the script takes one file per predictor; the arm may emit several shards
+    python3 "$(command -v !{params.cat_shards_script})" \
+        nettcr_in nettcr_all.tsv  pmtnet_in pmtnet_all.tsv
+
+    # module_4_concordance.py is vendored UNMODIFIED and reads the PREDICTORS' OWN output
+    # shapes (peptide,A3,B3,prediction and CDR3,Antigen,HLA,Rank), so the arm's normalised
+    # tables are renamed into those shapes first. Renaming only -- no score is recomputed.
+    python3 "$(command -v !{params.seq_to_raw_script})" \
+        --nettcr nettcr_all.tsv --nettcr-out nettcr_raw.csv \
+        --pmtnet pmtnet_all.tsv --pmtnet-out pmtnet_raw.csv
+
+    # its --controls is a COGNATE list, not a labelled one: every row there is taken as a
+    # positive, so handing it the labelled file would mark the labelled NEGATIVES cognate
+    # and invert the intra-tool analysis. The labelled file is projected to its positives.
+    CTL=""
+    if [ -s "!{controls}" ]; then
+        python3 "$(command -v !{params.seq_to_raw_script})" \
+            --controls "!{controls}" --cognate-out cognate_controls.csv
+        CTL="--controls cognate_controls.csv"
+    fi
     EXP=""
     if [ -n "!{params.expected_hla ?: ''}" ]; then
         EXP="--expected-hla $(printf '%s' "!{params.expected_hla ?: ''}" | tr ',' ' ')"
     fi
+
+    mkdir -p concordance_out
     python3 "$(command -v !{params.concordance_script})" \
-        --nettcr nettcr_all.tsv \
-        --pmtnet pmtnet_all.tsv \
+        --nettcr nettcr_raw.csv \
+        --pmtnet pmtnet_raw.csv \
         --outdir concordance_out \
         --collapse-hla "!{params.collapse_hla}" \
-        --min-peptides !{params.min_peptides} \
-        --summary concordance.summary \
-        $EXP
+        --reactive-threshold !{params.reactive_threshold} \
+        --nettcr-sim-min !{params.nettcr_sim_min} \
+        --nettcr-binder-pct !{params.nettcr_binder_pct} \
+        --pmtnet-binder-rank !{params.pmtnet_binder_rank} \
+        $CTL $EXP | tee concordance_out/concordance_report.txt
+
+    # the script writes no .summary of its own, so one is built from what it produced.
+    # The verdict is lifted VERBATIM from its console report rather than recomputed here,
+    # so the summary can never disagree with the figures beside it.
+    NR=$(( $(wc -l < concordance_out/merged_harmonized.tsv) - 1 ))
+    VERDICT=$(grep -m1 '^VERDICT' concordance_out/concordance_report.txt || echo "VERDICT: not reported")
+    echo "Concordance [script=!{params.concordance_script}]: ${NR} harmonised row(s) | ${VERDICT}" \
+        > concordance.summary
+    cat concordance.summary
     '''
     stub:
     """
     mkdir -p concordance_out
-    printf 'pair_id\\ttcr_id\\tpeptide\\tnettcr_score\\tpmtnet_score\\tnettcr_percentile\\tpmtnet_percentile\\tpercentile_mean\\tpercentile_delta\\n' > concordance_out/concordance.tsv
-    printf 'TCR1|MTFPATWTGAK\\tTCR1\\tMTFPATWTGAK\\t0.8120\\t-0.0210\\t100.0\\t100.0\\t100.0\\t0.0\\n' >> concordance_out/concordance.tsv
-    printf 'tcr_id\\tn_peptides\\tn_scored_by_both\\tspearman_rho\\ttop2_overlap\\tmedian_percentile_delta\\tpercentile_reliable\\n' > concordance_out/concordance_summary.tsv
-    printf 'TCR1\\t3\\t3\\t1.0\\t1.0\\t0.0\\tTrue\\n' >> concordance_out/concordance_summary.tsv
-    for f in fig_nettcr_ranking fig_pmtnet_ranking fig_concordance_heatmap fig_rank_agreement; do
+    printf 'peptide\\tcdr3b_core\\tnettcr_score\\tpmtnet_rank\\tnettcr_pct\\tpmtnet_pct\\tcombined_pct\\tcontrol\\tis_cognate\\n' > concordance_out/merged_harmonized.tsv
+    printf 'MTFPATWTGAK\\tASSPPSTDTQY\\t0.8120\\t0.0210\\t1.0\\t1.0\\t1.0\\tpc\\tTrue\\n' >> concordance_out/merged_harmonized.tsv
+    printf 'cdr3b_core\\ttool\\tpeptide\\tn_peptides\\tcognate_pct\\tcognate_rank\\tper_tcr_auc\\tn_neg\\n' > concordance_out/intra_tool_summary.tsv
+    printf 'ASSPPSTDTQY\\tNetTCR2.2\\tMTFPATWTGAK\\t3\\t1.0\\t1\\t1.0\\t2\\n' >> concordance_out/intra_tool_summary.tsv
+    printf 'cdr3b_core\\tn\\tspearman\\tcognate_reactive_both\\tcognate_nettcr_only\\tcognate_pmtnet_only\\tcognate_neither\\n' > concordance_out/inter_tool_summary.tsv
+    printf 'ASSPPSTDTQY\\t3\\t1.0\\t1\\t0\\t0\\t0\\n' >> concordance_out/inter_tool_summary.tsv
+    cp concordance_out/merged_harmonized.tsv concordance_out/concordance_eligible_subset.tsv
+    printf 'VERDICT on 3 jointly-scorable pairs: ranking very strong, Spearman=1.00.\\n' > concordance_out/concordance_report.txt
+    for f in concordance_heatmap reactive_venn per_tcr_rank_dotplot; do
       printf '\\211PNG\\r\\n\\032\\n' > concordance_out/\${f}.png
     done
-    echo "Concordance [script=${params.concordance_script}]: 1 rows" > concordance.summary
+    printf 'Concordance [script=${params.concordance_script}]: 1 harmonised row(s) | VERDICT on 3 jointly-scorable pairs: ranking very strong, Spearman=1.00.\\n' > concordance.summary
     """
 }
 
@@ -397,42 +428,39 @@ process CONTROL_DIAGNOSTICS {
     shell:
     '''
     set -euo pipefail
-    python3 - nettcr_in pmtnet_in <<'PY'
-import sys, os, glob
-for d, out in zip(sys.argv[1:3], ("nettcr_all.tsv", "pmtnet_all.tsv")):
-    files = sorted(glob.glob(os.path.join(d, "*")))
-    head, body = None, []
-    for f in files:
-        with open(f) as fh:
-            lines = fh.read().splitlines()
-        if not lines:
-            continue
-        if head is None:
-            head = lines[0]
-        body += lines[1:]
-    with open(out, "w") as fh:
-        fh.write("\\n".join([head or ""] + body) + "\\n")
-PY
+    python3 "$(command -v !{params.cat_shards_script})" \
+        nettcr_in nettcr_all.tsv  pmtnet_in pmtnet_all.tsv
+    python3 "$(command -v !{params.seq_to_raw_script})" \
+        --nettcr nettcr_all.tsv --nettcr-out nettcr_raw.csv \
+        --pmtnet pmtnet_all.tsv --pmtnet-out pmtnet_raw.csv
+
+    mkdir -p diag_out
+    # this script takes the LABELLED controls as they are (cdr3b, peptide, label, and
+    # optionally tcr_id, hla, panel) -- no projection, unlike the concordance step. It
+    # splits TCRs into one figure per panel, so give each TCR a single panel/HLA value.
     python3 "$(command -v !{params.diagnostics_script})" \
-        --nettcr nettcr_all.tsv \
-        --pmtnet pmtnet_all.tsv \
+        --nettcr nettcr_raw.csv \
+        --pmtnet pmtnet_raw.csv \
         --controls "!{controls}" \
         --outdir diag_out \
         --scale "!{params.diagnostics_scale}" \
-        --min-peptides !{params.min_peptides} \
-        --summary control_diagnostics.summary
+        --boundary "!{params.diagnostics_boundary}" \
+        --kappa-pred !{params.kappa_pred} | tee diag_out/control_diagnostics_report.txt
+
+    NFIG=$(ls diag_out/*.png 2>/dev/null | wc -l)
+    PANEL=$(grep -m1 '^TCRs (controls)' diag_out/control_diagnostics_report.txt || echo "panel not reported")
+    echo "Control diagnostics [script=!{params.diagnostics_script}]: ${NFIG} figure(s) | ${PANEL}" \
+        > control_diagnostics.summary
+    cat control_diagnostics.summary
     '''
     stub:
     """
     mkdir -p diag_out
-    printf 'tool\\ttcr_id\\tpeptide\\tscore\\tpercentile\\ttruth\\tcontrol_group\\n' > diag_out/control_diagnostics.tsv
-    printf 'nettcr\\tTCR1\\tMTFPATWTGAK\\t0.8120\\t100.0\\tpositive\\tnon-canonical\\n' >> diag_out/control_diagnostics.tsv
-    printf 'scale\\ttool\\tcontrol_group\\tn_pos\\tn_neg\\tmedian_pos\\tmedian_neg\\tauc\\n' > diag_out/control_separation.tsv
-    printf 'raw\\tnettcr\\tnon-canonical\\t1\\t1\\t0.8120\\t0.1340\\t1.0\\n' >> diag_out/control_separation.tsv
-    for f in fig_controls_raw fig_controls_percentile fig_control_separation; do
+    printf 'TCRs (controls): 2 | labelled pairs: 6 (pos 2, neg 4)\\n' > diag_out/control_diagnostics_report.txt
+    for f in ranking_heatmap_NetTCR22_noncanonical ranking_heatmap_pMTnet_noncanonical bayes_ridgeline_NetTCR22_noncanonical_raw bayes_ridgeline_pMTnet_noncanonical_raw bayes_ridgeline_NetTCR22_noncanonical_rank bayes_ridgeline_pMTnet_noncanonical_rank; do
       printf '\\211PNG\\r\\n\\032\\n' > diag_out/\${f}.png
     done
-    echo "Control diagnostics [script=${params.diagnostics_script}]: 1 rows" > control_diagnostics.summary
+    printf 'Control diagnostics [script=${params.diagnostics_script}]: 6 figure(s) | TCRs (controls): 2 | labelled pairs: 6 (pos 2, neg 4)\\n' > control_diagnostics.summary
     """
 }
 
@@ -1186,7 +1214,7 @@ workflow SEQUENCE_ARM {
     // concordance needs BOTH tools: a cross-tool figure with one tool is not a figure
     conc_sm = Channel.empty()
     if (params.run_concordance && params.run_nettcr && params.run_pmtnet) {
-        conc_sm = SEQ_CONCORDANCE(nt_coll, pm_coll).sm
+        conc_sm = SEQ_CONCORDANCE(nt_coll, pm_coll, controls).sm
     }
     diag_sm = Channel.empty()
     if (params.controls && params.run_nettcr && params.run_pmtnet) {
